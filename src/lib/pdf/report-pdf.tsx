@@ -924,8 +924,8 @@ function Bars({ t, bars }: { t: PdfTheme; bars: Bar[] }) {
 function CompetitorPdf({ s, t, table }: { s: S; t: PdfTheme; table: CompetitorTable }) {
   const w = 60 / table.columns.length;
   return (
-    <View style={{ borderWidth: 0.75, borderColor: t.line, borderRadius: 6, overflow: "hidden" }}>
-      <View style={{ flexDirection: "row", backgroundColor: t.tableHead }}>
+    <View style={{ borderWidth: 0.75, borderColor: t.line, borderRadius: 6 }}>
+      <View style={{ flexDirection: "row", backgroundColor: t.tableHead, borderTopLeftRadius: 6, borderTopRightRadius: 6 }}>
         <Text style={[s.label, { width: "8%", padding: 6, color: t.tableHeadText, fontSize: 6.5 }]}>Rank</Text>
         <Text style={[s.label, { width: "32%", padding: 6, color: t.tableHeadText, fontSize: 6.5 }]}>Company</Text>
         {table.columns.map((c) => (
@@ -1045,8 +1045,8 @@ function Table({
 }) {
   const cell = (i: number): Style => ({ width: `${widths[i]}%`, paddingVertical: 5, paddingHorizontal: 6, textAlign: left || i === 0 || widths[i] > 40 ? "left" : "right" });
   return (
-    <View style={{ borderWidth: 0.75, borderColor: t.line, borderRadius: 6, overflow: "hidden" }}>
-      <View style={{ flexDirection: "row", backgroundColor: t.tableHead }}>
+    <View style={{ borderWidth: 0.75, borderColor: t.line, borderRadius: 6 }}>
+      <View style={{ flexDirection: "row", backgroundColor: t.tableHead, borderTopLeftRadius: 6, borderTopRightRadius: 6 }}>
         {head.map((h, i) => (
           <Text key={i} style={[cell(i), s.label, { color: t.tableHeadText, fontSize: 6.5 }]}>
             {h}
@@ -1054,7 +1054,17 @@ function Table({
         ))}
       </View>
       {rows.map((row, ri) => (
-        <View key={ri} style={{ flexDirection: "row", backgroundColor: ri % 2 ? t.raised : t.surface, borderTopWidth: 0.5, borderTopColor: t.line }}>
+        <View
+          key={ri}
+          style={{
+            flexDirection: "row",
+            backgroundColor: ri % 2 ? t.raised : t.surface,
+            borderTopWidth: 0.5,
+            borderTopColor: t.line,
+            // Rounded to match the table's corners (no clipping: it breaks at page edges).
+            ...(ri === rows.length - 1 && !footer ? { borderBottomLeftRadius: 6, borderBottomRightRadius: 6 } : {}),
+          }}
+        >
           {row.map((v, i) => (
             <Text
               key={i}
