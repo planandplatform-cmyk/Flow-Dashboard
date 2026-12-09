@@ -20,7 +20,7 @@ import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
 import { formatMetric } from "@/lib/metrics/format";
 import { GLOSSARY } from "@/lib/metrics/glossary";
 import { SOCIAL_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
-import { ADS_TABLE, AUCTION_KEYS, CHANNEL_IDS, TOP_POSITION, AUCTION_LABELS, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, loadReport, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS } from "@/lib/report/load";
+import { ADS_TABLE, AUCTION_KEYS, CHANNEL_IDS, TOP_POSITION, AUCTION_LABELS, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, loadReport, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS } from "@/lib/report/load";
 import { describeRange, periodQuery } from "@/lib/report/period";
 
 export const metadata: Metadata = { title: "Performance Report" };
@@ -79,6 +79,8 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
     websiteSources,
     websiteCities,
     websiteAudience,
+    hasStore,
+    store,
     hasSearch,
     searchQueries,
     topRanked,
@@ -417,6 +419,74 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
                 <p className="mt-2 text-xs text-fg-muted">Share of website visitors whose details Google Analytics knows.</p>
               </div>
             )}
+          </Section>
+        )}
+
+        {/* Online store (Shopify) */}
+        {hasStore && store && (
+          <Section id="store" number={next()} title="Online Store" intro={narratives.shopify?.body}>
+            {store.salesTiles.length > 0 && (
+              <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${store.salesTiles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+                {store.salesTiles.map((k) => (
+                  <KpiTile key={k} metricKey={k} value={val(k)} comparison={mom(k)} />
+                ))}
+              </div>
+            )}
+            {store.trafficTiles.length > 0 && (
+              <div className={store.salesTiles.length > 0 ? "mt-6" : ""}>
+                <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-fg-secondary">Store visits</h3>
+                <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${store.trafficTiles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+                  {store.trafficTiles.map((k) => (
+                    <KpiTile key={k} metricKey={k} value={val(k)} comparison={mom(k)} />
+                  ))}
+                </div>
+              </div>
+            )}
+            {store.funnel.length > 1 && (
+              <div className="mt-6">
+                <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-fg-secondary">Shopping funnel</h3>
+                <Card className="space-y-3 p-5">
+                  {store.funnel.map((step) => (
+                    <div key={step.key}>
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="text-fg">{FUNNEL_LABELS[step.key]}</span>
+                        <span className="tabular-nums text-fg-secondary">
+                          {formatMetric(step.key, step.value)} <span className="text-fg-muted">({formatMetric("shop_cart_rate", step.share)} of visits)</span>
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 rounded-full bg-raised">
+                        <div className="h-2 rounded-full bg-teal" style={{ width: `${Math.max(1, Math.min(100, step.share * 100))}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </Card>
+              </div>
+            )}
+            {store.tables.map((table) => (
+              <div key={table.id} className="mt-6">
+                <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-fg-secondary">{table.title}</h3>
+                <DataTable
+                  caption={table.title}
+                  columns={[
+                    { label: table.first },
+                    ...table.keys.map((k) => ({ label: <MetricLabel metricKey={k} label={STORE_COLUMNS[k]} />, align: "right" as const })),
+                  ]}
+                  rows={table.rows.map((row, i) => [
+                    table.first === "Landing page" ? (
+                      <span key={row.name} className="break-all font-mono text-xs sm:text-sm">
+                        {row.name}
+                      </span>
+                    ) : table.first === "City" || table.first === "Country" ? (
+                      `${i + 1}. ${row.name}`
+                    ) : (
+                      row.name
+                    ),
+                    ...row.values.map((v, j) => formatMetric(table.keys[j], v)),
+                  ])}
+                />
+                {table.note && <p className="mt-2 text-xs text-fg-muted">{table.note}</p>}
+              </div>
+            ))}
           </Section>
         )}
 

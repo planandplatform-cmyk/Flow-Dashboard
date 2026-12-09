@@ -65,6 +65,8 @@ export const TREND_KEYS = [
   "gads_cpa",
   "shop_total_sales",
   "shop_orders",
+  "shop_sessions",
+  "shop_session_conversion",
 ];
 
 export interface TrendPoint {

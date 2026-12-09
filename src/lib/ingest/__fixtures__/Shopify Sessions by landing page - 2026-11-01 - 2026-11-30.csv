@@ -1,0 +1,4 @@
+"Landing page type","Landing page path","Online store visitors","Sessions","Sessions with cart additions","Sessions that reached checkout"
+"Homepage","/",80,120,6,3
+"Product","/products/blue-hoodie",10,12,1,1
+,"/apps/offers",2,3,0,0

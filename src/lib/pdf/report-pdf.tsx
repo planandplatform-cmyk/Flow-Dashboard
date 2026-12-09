@@ -8,7 +8,7 @@ import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
 import { formatDelta, formatMetric, formatPctChange, formatValue } from "@/lib/metrics/format";
 import { GLOSSARY } from "@/lib/metrics/glossary";
 import { SOCIAL_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
-import { ADS_TABLE, AUCTION_KEYS, AUCTION_LABELS, TOP_POSITION, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, type Report } from "@/lib/report/load";
+import { ADS_TABLE, AUCTION_KEYS, AUCTION_LABELS, TOP_POSITION, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, type Report } from "@/lib/report/load";
 import { PLATFORM_COLORS, type Bar, type CompetitorTable } from "@/lib/report/social";
 import { describeRange } from "@/lib/report/period";
 import type { TrendSeries } from "@/lib/report/trends";
@@ -42,6 +42,7 @@ export const PDF_SECTIONS: { id: string; label: string }[] = [
   { id: "social", label: "Social Overview" },
   { id: "platforms", label: "Platform Breakdown" },
   { id: "website", label: "Website" },
+  { id: "store", label: "Online Store" },
   { id: "search", label: "Google Search" },
   { id: "content", label: "Content" },
   { id: "audience", label: "Audience" },
@@ -383,6 +384,61 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                   ))}
               </View>
             )}
+          </View>
+        )}
+
+        {/* Online store (Shopify) */}
+        {!omit.has("store") && r.hasStore && r.store && (
+          <View style={s.section}>
+            <View wrap={false}>
+              <Heading s={s} n={next()} title="Online Store" />
+              {narratives.shopify?.body && <Text style={[s.body, { marginBottom: 8 }]}>{narratives.shopify.body}</Text>}
+              {r.store.salesTiles.length > 0 && (
+                <View style={s.row}>
+                  {r.store.salesTiles.map((k) => (
+                    <Kpi key={k} s={s} t={t} metricKey={k} value={val(k)} comparison={mom(k)} />
+                  ))}
+                </View>
+              )}
+              {r.store.trafficTiles.length > 0 && (
+                <View style={{ marginTop: r.store.salesTiles.length > 0 ? 8 : 0 }}>
+                  <Text style={[s.label, { marginBottom: 4 }]}>Store visits</Text>
+                  <View style={s.row}>
+                    {r.store.trafficTiles.map((k) => (
+                      <Kpi key={k} s={s} t={t} metricKey={k} value={val(k)} comparison={mom(k)} />
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+            {r.store.funnel.length > 1 && (
+              <View style={{ marginTop: 10 }} wrap={false}>
+                <Text style={[s.label, { marginBottom: 4 }]}>Shopping funnel</Text>
+                <Table
+                  s={s}
+                  t={t}
+                  widths={[50, 25, 25]}
+                  head={["Step", "Visits", "Share of visits"]}
+                  rows={r.store.funnel.map((step) => [FUNNEL_LABELS[step.key], formatMetric(step.key, step.value), formatMetric("shop_cart_rate", step.share)])}
+                />
+              </View>
+            )}
+            {r.store.tables.map((table) => {
+              const rest = table.keys.length;
+              const firstWidth = Math.max(28, 100 - rest * (rest > 4 ? 12 : 14));
+              return (
+                <View key={table.id} style={{ marginTop: 10 }} wrap={false}>
+                  <Text style={[s.label, { marginBottom: 4 }]}>{table.title}</Text>
+                  <Table
+                    s={s}
+                    t={t}
+                    widths={[firstWidth, ...table.keys.map(() => (100 - firstWidth) / rest)]}
+                    head={[table.first, ...table.keys.map((k) => STORE_COLUMNS[k])]}
+                    rows={table.rows.slice(0, 8).map((row) => [row.name, ...row.values.map((v, i) => formatMetric(table.keys[i], v))])}
+                  />
+                </View>
+              );
+            })}
           </View>
         )}
 

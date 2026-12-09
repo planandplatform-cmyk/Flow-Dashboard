@@ -22,7 +22,7 @@ export const SOURCE_DESCRIPTIONS: Record<DataSource, string> = {
   meta_ads: "Meta Ads: leads, spend, reach, cost per lead",
   google_ads: "Google Ads: conversions, cost, clicks, cost per conversion",
   search_console: "Google Search Console: search terms you rank for, clicks, average position",
-  shopify: "Shopify store: sales, orders, customers",
+  shopify: "Shopify store: sales, orders, store visits, shopping funnel, in-store (POS) sales",
   tiktok: "TikTok account: video views, engagement, followers",
   linkedin: "LinkedIn company page: impressions, engagement, followers",
 };

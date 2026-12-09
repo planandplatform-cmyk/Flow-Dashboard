@@ -1,0 +1,4 @@
+"Staff member name","POS location name","Orders","Rate of staff-assisted sales","Average order value","Quantity ordered per order","Gross sales","Discounts","Sales reversals","Net sales","Shipping charges","Taxes","Total sales"
+"Alex Doe","Main Street",10,,100,1.2,1000,-50,0,950,0,80,1030
+"Alex Doe","Market Stall",5,,40,1.1,200,0,0,200,0,16,216
+"Sam Roe","Main Street",2,,50,1,100,-10,0,90,0,7.2,97.2

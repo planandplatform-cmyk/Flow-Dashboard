@@ -183,6 +183,57 @@ describe("Google Ads", () => {
 });
 
 describe("Shopify", () => {
+  const shopPeriod = (r: ReturnType<typeof parse>, key: string, dim: string, bucket: string) =>
+    r.batch.period.find((p) => p.metric_key === key && p.dimension === dim && p.dimension_value === bucket)?.value;
+
+  it("reads in-store (POS) sales by location and staff, dated from the file name", () => {
+    const r = parse("Shopify POS staff sales total - 2026-11-01 - 2026-11-30.csv");
+    expect(r.errors).toEqual([]);
+    expect(r.parserId).toBe("shopify_report");
+    expect([r.periodStart, r.periodEnd]).toEqual(["2026-11-01", "2026-11-30"]);
+    expect(shopPeriod(r, "shop_total_sales", "pos_location", "Main Street")).toBe(1127.2);
+    expect(shopPeriod(r, "shop_orders", "staff", "Alex Doe")).toBe(15);
+    expect(shopPeriod(r, "shop_discounts", "pos_location", "Main Street")).toBe(60);
+    // In-store sales never become the store total.
+    expect(total(r, "shop_total_sales")).toBeUndefined();
+  });
+
+  it("reads sessions by landing page with the shopping funnel", () => {
+    const r = parse("Shopify Sessions by landing page - 2026-11-01 - 2026-11-30.csv");
+    expect(r.errors).toEqual([]);
+    expect(shopPeriod(r, "shop_sessions", "landing_page", "/")).toBe(120);
+    expect(shopPeriod(r, "shop_visitors", "landing_page", "/")).toBe(80);
+    expect(shopPeriod(r, "shop_cart_sessions", "landing_page", "/products/blue-hoodie")).toBe(1);
+    expect(shopPeriod(r, "shop_checkout_sessions", "landing_page", "/")).toBe(3);
+    expect(shopPeriod(r, "shop_sessions", "landing_page", "/apps/offers")).toBe(3);
+  });
+
+  it("reads sessions by location as cities and countries", () => {
+    const r = parse("Shopify Sessions by location - 2026-11-01 - 2026-11-30.csv");
+    expect(r.errors).toEqual([]);
+    expect(shopPeriod(r, "shop_sessions", "city", "Dallas, Texas")).toBe(70);
+    expect(shopPeriod(r, "shop_sessions", "city", "Bogotá, Colombia")).toBe(2);
+    expect(shopPeriod(r, "shop_sessions", "country", "United States")).toBe(83);
+    expect(shopPeriod(r, "shop_visitors", "country", "United States")).toBe(48);
+  });
+
+  it("reads sessions by device and totals them", () => {
+    const r = parse("Shopify Sessions by device type - 2026-11-01 - 2026-11-30.csv");
+    expect(r.errors).toEqual([]);
+    expect(shopPeriod(r, "shop_sessions", "device", "Mobile")).toBe(90);
+    expect(total(r, "shop_sessions")).toBe(123);
+  });
+
+  it("reads the daily conversion breakdown", () => {
+    const r = parse("Shopify Conversion rate breakdown - 2026-11-01 - 2026-11-30.csv");
+    expect(r.errors).toEqual([]);
+    expect(r.granularity).toBe("daily");
+    expect(total(r, "shop_sessions")).toBe(147);
+    expect(total(r, "shop_cart_sessions")).toBe(7);
+    expect(total(r, "shop_checkout_sessions")).toBe(6);
+    expect(total(r, "shop_completed_checkouts")).toBe(2);
+  });
+
   it("reads total sales over time", () => {
     const r = parse("shopify-sales-over-time.csv");
     expect(r.ok).toBe(true);

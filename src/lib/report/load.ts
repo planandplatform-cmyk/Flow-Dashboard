@@ -65,6 +65,8 @@ export const MOM_KEYS = [
   "gads_cpa",
   "shop_total_sales",
   "shop_orders",
+  "shop_sessions",
+  "shop_session_conversion",
 ];
 
 export const ADS_TABLE: { key: string; meaning: string }[] = [
@@ -131,6 +133,85 @@ export const WEBSITE_COLUMNS: Record<string, string> = {
   ga4_avg_engagement_time: "Avg. Engagement",
   ga4_key_events: "Key Events",
   ga4_revenue: "Sales",
+};
+
+/** Short column headings for online store tables. */
+export const STORE_COLUMNS: Record<string, string> = {
+  shop_sessions: "Sessions",
+  shop_visitors: "Visitors",
+  shop_cart_sessions: "Added to Cart",
+  shop_checkout_sessions: "Reached Checkout",
+  shop_cart_rate: "Cart Rate",
+  shop_total_sales: "Total Sales",
+  shop_gross_sales: "Gross Sales",
+  shop_discounts: "Discounts",
+  shop_net_sales: "Net Sales",
+  shop_orders: "Orders",
+  shop_aov: "Avg. Order",
+};
+
+export interface StoreTable {
+  id: string;
+  title: string;
+  first: string;
+  keys: string[];
+  rows: { name: string; values: (number | null)[] }[];
+  note?: string;
+}
+
+/** Everything the online store section shows; parts without data are left out. */
+export function buildStore(val: (key: string, r?: DateRange) => number | null, resolver: MetricResolver, range: DateRange) {
+  const has = (k: string) => val(k, range) !== null;
+  const salesTiles = ["shop_total_sales", "shop_orders", "shop_aov", "shop_returning_customer_rate"].filter(has);
+  // Shopify's conversion rate (finished checkouts per visit) when the funnel
+  // was uploaded; otherwise orders per visit.
+  const conversion = has("shop_session_conversion") ? "shop_session_conversion" : has("shop_conversion_rate") ? "shop_conversion_rate" : null;
+  const trafficTiles = ["shop_sessions", ...(conversion ? [conversion] : []), "shop_cart_rate", "shop_checkout_rate"].filter(has);
+
+  const sessions = val("shop_sessions", range);
+  const funnel =
+    sessions && has("shop_cart_sessions")
+      ? (["shop_sessions", "shop_cart_sessions", "shop_checkout_sessions", "shop_completed_checkouts"] as const)
+          .map((key) => ({ key, value: val(key, range) }))
+          .filter((step): step is { key: (typeof step)["key"]; value: number } => step.value !== null)
+          .map((step) => ({ ...step, share: step.value / sessions }))
+      : [];
+
+  const table = (id: string, title: string, first: string, by: string, dimension: string, extra: string[], limit: number, note?: string): StoreTable => {
+    const buckets = resolver.breakdown(by, dimension, range).slice(0, limit);
+    const keys = [by, ...extra.filter((k) => buckets.some(({ bucket }) => resolver.resolve(k, range, { dimension, value: bucket }).value !== null))];
+    return {
+      id,
+      title,
+      first,
+      keys,
+      rows: buckets.map(({ bucket, value }) => ({
+        name: bucket,
+        values: [value, ...keys.slice(1).map((k) => resolver.resolve(k, range, { dimension, value: bucket }).value)],
+      })),
+      note,
+    };
+  };
+  const salesCols = ["shop_orders", "shop_aov", "shop_gross_sales", "shop_discounts", "shop_net_sales"];
+  const tables = [
+    table("store-channels", "Sales by channel", "Channel", "shop_total_sales", "channel", salesCols, 10),
+    table("store-pos", "In-store sales by location", "Location", "shop_total_sales", "pos_location", salesCols, 10, "Point of sale (POS) sales at each store location."),
+    table("store-staff", "In-store sales by staff member", "Staff member", "shop_total_sales", "staff", salesCols, 10),
+    table("store-products", "Top products", "Product", "shop_total_sales", "product", ["shop_orders"], 10),
+    table("store-pages", "Store sessions by landing page", "Landing page", "shop_sessions", "landing_page", ["shop_visitors", "shop_cart_sessions", "shop_checkout_sessions", "shop_cart_rate"], 10, "The first page people saw on each visit."),
+    table("store-devices", "Store sessions by device", "Device", "shop_sessions", "device", ["shop_visitors"], 5),
+    table("store-cities", "Top cities by store sessions", "City", "shop_sessions", "city", ["shop_visitors"], 10),
+    table("store-countries", "Top countries by store sessions", "Country", "shop_sessions", "country", ["shop_visitors"], 10),
+  ].filter((t) => t.rows.length > 0);
+
+  return { salesTiles, trafficTiles, funnel, tables };
+}
+
+export const FUNNEL_LABELS: Record<string, string> = {
+  shop_sessions: "Visited the store",
+  shop_cart_sessions: "Added to cart",
+  shop_checkout_sessions: "Reached checkout",
+  shop_completed_checkouts: "Completed checkout",
 };
 
 export const FORMAT_LABELS: Record<string, string> = {
@@ -312,6 +393,11 @@ export async function loadReport(client: Client, search: Search, opts: { publish
           .sort((a, b) => (d.type === "age" ? a.bucket.localeCompare(b.bucket) : b.share - a.share)),
       })).filter((d) => d.items.length > 0)
     : [];
+  // Online store (Shopify): sales, the shopping funnel, and where store
+  // visits and in-store sales came from. Each part shows when its file was uploaded.
+  const store = enabled.has("shopify") ? buildStore((key, r) => val(key, r), resolver, range) : null;
+  const hasStore = store !== null && (store.salesTiles.length > 0 || store.trafficTiles.length > 0 || store.tables.length > 0);
+
   // Google Search (Search Console): rankings for the search terms people used.
   const hasSearch = enabled.has("search_console") && val("gsc_impressions") !== null;
   const searchTable = (dimension: "query" | "page" | "device" | "country" | "appearance", limit: number) =>
@@ -454,6 +540,7 @@ export async function loadReport(client: Client, search: Search, opts: { publish
     { id: "social", label: "All social", show: socials.length > 1 },
     ...socials.map((src) => ({ id: CHANNEL_IDS[src], label: SOURCE_LABELS[src], show: true })),
     { id: "website", label: "Website", show: hasWebsite },
+    { id: "store", label: "Store", show: hasStore },
     { id: "google-search", label: "Google Search", show: hasSearch },
     { id: "content", label: "Content", show: showContent },
     { id: "audience", label: "Audience", show: showAudience },
@@ -486,6 +573,7 @@ export async function loadReport(client: Client, search: Search, opts: { publish
       ? [{ key: "total_interactions", label: "Social Media Interactions", caption: `Social only: ${interactionParts.join(" + ")} engagement` }]
       : []),
     ...(hasWebsite ? [{ key: "ga4_engagement_rate", caption: "Website visits that engaged", label: "Website Engagement" }] : []),
+    ...(hasStore && val("shop_total_sales") !== null ? [{ key: "shop_total_sales", caption: "Shopify store sales", label: "Store Sales" }] : []),
     ...(hasSearch ? [{ key: "gsc_clicks", caption: "Clicks from unpaid Google results", label: "Google Search Clicks" }] : []),
   ].slice(0, 3) as { key: string; caption: string; label?: string }[];
 
@@ -527,6 +615,8 @@ export async function loadReport(client: Client, search: Search, opts: { publish
     websiteSources,
     websiteCities,
     websiteAudience,
+    hasStore,
+    store,
     hasSearch,
     searchQueries,
     topRanked,
