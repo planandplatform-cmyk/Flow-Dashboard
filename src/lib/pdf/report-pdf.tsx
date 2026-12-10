@@ -13,6 +13,7 @@ import { PLATFORM_COLORS, type Bar, type CompetitorTable } from "@/lib/report/so
 import { describeRange } from "@/lib/report/period";
 import type { TrendSeries } from "@/lib/report/trends";
 import { DARK, PRINT, type PdfTheme } from "./theme";
+import { installPdfNumberGuard, takePdfNumberFixes } from "./safe-numbers";
 
 /*
  * The report as an A4 PDF, built from the same data as the web page. Laid out
@@ -86,7 +87,12 @@ export async function renderReportPdf(report: Report, theme: PdfThemeName, omit?
   const run = queue.then(async () => {
     layout.keepTogether = opts.keepTogether ?? true;
     try {
-      return await renderToBuffer(<ReportPdf report={report} t={theme === "print" ? PRINT : DARK} omit={omit} />);
+      installPdfNumberGuard();
+      takePdfNumberFixes();
+      const pdf = await renderToBuffer(<ReportPdf report={report} t={theme === "print" ? PRINT : DARK} omit={omit} />);
+      const fixes = takePdfNumberFixes();
+      if (fixes.length) console.warn(`PDF for ${report.client.slug}: kept out-of-range layout numbers in bounds:`, fixes.join(", "));
+      return pdf;
     } finally {
       layout.keepTogether = true;
     }

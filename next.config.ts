@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "4.4mb" },
   },
   partialPrefetching: true,
+  // Loaded by Node, not bundled, so the PDF number guard patches the same copy
+  // that @react-pdf/renderer (already external) uses.
+  serverExternalPackages: ["pdfkit"],
   // The PDF export reads its fonts and logos from disk; make sure Vercel ships them.
   outputFileTracingIncludes: {
     "/c/\\[slug\\]/pdf": ["./src/lib/pdf/assets/**/*"],
