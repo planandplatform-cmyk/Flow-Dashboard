@@ -30,7 +30,7 @@ const TABLE_LABELS: Record<string, string> = {
   adDaily: "Daily ad delivery",
 };
 
-const ACCEPTED = /\.(csv|tsv|txt|xlsx|xls|xlsm|zip)$/i;
+const ACCEPTED = /\.(csv|tsv|txt|xlsx|xls|xlsm|zip|pdf)$/i;
 const MAX_FILES = 20;
 
 interface BatchRow {
