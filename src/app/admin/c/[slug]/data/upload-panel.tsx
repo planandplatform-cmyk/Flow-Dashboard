@@ -157,7 +157,7 @@ export function UploadPanel({ slug, clientName, sources }: { slug: string; clien
         <Field
           label="Files"
           htmlFor="file"
-          hint="CSV, Excel or ZIP exported from the platform, up to 4 MB each. Drop several at once. For PDFs, use the Screenshots & PDFs tab."
+          hint="CSV, Excel, ZIP, or a PDF of the export (such as Search Console saved as PDF from Google Sheets), up to 4 MB each. Drop several at once. Scanned PDFs and screenshots go on the Screenshots & PDFs tab."
         >
           <label
             htmlFor="file"
@@ -177,7 +177,7 @@ export function UploadPanel({ slug, clientName, sources }: { slug: string; clien
           >
             <span className="text-sm font-medium text-fg">{fileName ?? "Drop files here or choose"}</span>
             <span className="mt-1 text-xs text-fg-muted">
-              {files.length > 1 ? files.map((f) => f.name).join(", ") : ".csv, .xlsx, .xls or .zip"}
+              {files.length > 1 ? files.map((f) => f.name).join(", ") : ".csv, .xlsx, .xls, .zip or .pdf"}
             </span>
           </label>
           <input
@@ -187,7 +187,7 @@ export function UploadPanel({ slug, clientName, sources }: { slug: string; clien
             type="file"
             multiple
             required
-            accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.zip"
+            accept=".csv,.tsv,.txt,.xlsx,.xls,.xlsm,.zip,.pdf"
             className="sr-only"
             onChange={(e) => pickFiles(e.target.files)}
           />

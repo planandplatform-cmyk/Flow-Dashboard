@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { authorizeStaffForClient } from "@/lib/data/authorize";
 import type { Client } from "@/lib/data/portal";
 import type { UploadOverlap } from "@/lib/data/uploads";
-import { parseUpload } from "@/lib/ingest";
+import { parseUploadFile } from "@/lib/ingest";
 import { buildManualBatch, readPeriod } from "@/lib/ingest/manual";
 import type { ParseResult } from "@/lib/ingest/types";
 import { DATA_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
@@ -49,7 +49,7 @@ async function parseFromForm(form: FormData): Promise<{ result: ParseResult; fil
   const period = readPeriod(form);
   if (period === "invalid") return { error: "Enter a valid start and end date, with the end on or after the start." };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const result = parseUpload(bytes, { fileName: file.name, source: readSource(form.get("source")), period, today: today() });
+  const result = await parseUploadFile(bytes, { fileName: file.name, source: readSource(form.get("source")), period, today: today() });
   return { result, file };
 }
 
