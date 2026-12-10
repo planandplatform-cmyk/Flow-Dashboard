@@ -1,0 +1,11 @@
+Example Weekly Ads Report,,,,,,,,,,,,,
+"Weeks run Thursday to Wednesday. Inputs: Meta Ads Manager and Shopify orders. Pulled Jan 6, 2027.",,,,,,,,,,,,,
+,,,,,,,,,,,,,
+Week,Start,End,Meta spend,Meta-reported purchases,Shopify orders,New customers,Net sales,Shipping charged,Total sales,Blended ROAS,NCAC,Meta cost per purchase,AOV
+Week 1,Dec 25,Dec 31,$400.00,2,4,2,$300.00,$10.00,$310.00,0.78x,$200.00,$200.00,$77.50
+Week 2,Jan 1,Jan 7,"$1,000.00",5,8,5,$900.00,$20.00,$920.00,0.92x,$200.00,$200.00,$115.00
+Week 3 (to date),Jan 8,Jan 14,,,,,,,–,–,–,–,–
+,,,,,,,,,,,,,
+Since launch,Dec 25,Jan 14,"$1,400.00",7,12,7,"$1,200.00",$30.00,"$1,230.00",0.88x,$200.00,$200.00,$102.50
+,,,,,,,,,,,,,
+NCAC target,,,$50.00,,,,,,,,,,

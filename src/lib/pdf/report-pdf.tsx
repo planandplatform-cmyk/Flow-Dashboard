@@ -8,7 +8,7 @@ import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
 import { formatDelta, formatMetric, formatPctChange, formatValue } from "@/lib/metrics/format";
 import { GLOSSARY } from "@/lib/metrics/glossary";
 import { SOCIAL_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
-import { ADS_TABLE, AUCTION_KEYS, AUCTION_LABELS, TOP_POSITION, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, type Report } from "@/lib/report/load";
+import { ADS_TABLE, AUCTION_KEYS, AUCTION_LABELS, TOP_POSITION, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, ECOM_LABELS, type Report } from "@/lib/report/load";
 import { PLATFORM_COLORS, type Bar, type CompetitorTable } from "@/lib/report/social";
 import { describeRange } from "@/lib/report/period";
 import type { TrendSeries } from "@/lib/report/trends";
@@ -50,6 +50,7 @@ export const PDF_SECTIONS: { id: string; label: string }[] = [
   { id: "video", label: "Video" },
   { id: "ads", label: "Meta Ads" },
   { id: "google-ads", label: "Google Ads" },
+  { id: "ecom-ads", label: "Ads to Sales" },
   { id: "comparison", label: "Comparison" },
   { id: "trends", label: "Monthly Trends" },
   { id: "conclusion", label: "Conclusion" },
@@ -783,6 +784,47 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 ))}
               </View>
             )}
+          </View>
+        )}
+
+        {/* Ad spend against store sales, week by week */}
+        {!omit.has("ecom-ads") && r.ecom && (
+          <View style={s.section}>
+            <View wrap={false}>
+              <Heading s={s} n={next()} title="Ads to Sales" />
+              <Text style={[s.body, { marginBottom: 8 }]}>Ad spend next to store sales for each week from {r.ecom.span}.</Text>
+              {[r.ecom.tiles.slice(0, 3), r.ecom.tiles.slice(3)]
+                .filter((row) => row.length > 0)
+                .map((row, i) => (
+                  <View key={i} style={[s.row, { marginTop: i ? 6 : 0 }]}>
+                    {row.map((k) => (
+                      <Kpi key={k} s={s} t={t} metricKey={k} value={r.ecom!.totals[k]} comparison={null} />
+                    ))}
+                    {Array.from({ length: 3 - row.length }, (_, k) => (
+                      <View key={`pad-${k}`} style={{ flex: 1 }} />
+                    ))}
+                  </View>
+                ))}
+              {r.ecom.target !== null && r.ecom.totals.ecom_ncac !== null && (
+                <Text style={{ marginTop: 6, fontSize: 8, color: r.ecom.totals.ecom_ncac <= r.ecom.target ? t.positive : t.negative }}>
+                  Each new customer cost {formatMetric("ecom_ncac", r.ecom.totals.ecom_ncac)}, {r.ecom.totals.ecom_ncac <= r.ecom.target ? "within" : "above"} the{" "}
+                  {formatMetric("ecom_ncac", r.ecom.target)} target.
+                </Text>
+              )}
+            </View>
+            <View style={{ marginTop: 10 }} wrap={false}>
+              <Text style={[s.label, { marginBottom: 4 }]}>Week by week</Text>
+              <Table
+                s={s}
+                t={t}
+                widths={[19, ...r.ecom.keys.map(() => 81 / r.ecom!.keys.length)]}
+                head={["Week", ...r.ecom.keys.map((k) => ECOM_LABELS[k])]}
+                rows={[
+                  ...r.ecom.rows.map((row) => [row.label, ...row.values.map((v, i) => formatMetric(r.ecom!.keys[i], v))]),
+                  ["Total", ...r.ecom.total.map((v, i) => formatMetric(r.ecom!.keys[i], v))],
+                ]}
+              />
+            </View>
           </View>
         )}
 

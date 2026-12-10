@@ -399,3 +399,23 @@ describe("Google Search Console exports", () => {
     expect(r.errors.join(" ")).toContain("Filters.csv only describes the export");
   });
 });
+
+describe("Ecom ads weekly report", () => {
+  it("reads weekly ad spend and store sales, skipping summary and empty weeks", () => {
+    const r = parse("Ecom Ads Report - Weekly Trend.csv", { today: "2027-01-08" });
+    expect(r.errors).toEqual([]);
+    expect(r.parserId).toBe("ecom_ads_weekly");
+    // Years come from the "Pulled" note, across the new year.
+    expect([r.periodStart, r.periodEnd]).toEqual(["2026-12-25", "2027-01-07"]);
+    // Totals equal the sheet's "Since launch" row, which is not read twice.
+    expect(total(r, "ads_spend")).toBe(1400);
+    expect(total(r, "ads_purchases")).toBe(7);
+    expect(total(r, "shop_orders")).toBe(12);
+    expect(total(r, "shop_new_customers")).toBe(7);
+    expect(total(r, "shop_total_sales")).toBe(1230);
+    expect(total(r, "shop_shipping")).toBe(30);
+    expect(r.batch.period.filter((p) => p.metric_key === "ads_ncac_target").map((p) => p.value)).toEqual([50, 50]);
+    expect(r.warnings.some((w) => w.includes("Week 3"))).toBe(true);
+  });
+});
+

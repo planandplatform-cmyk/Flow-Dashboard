@@ -16,7 +16,7 @@ import {
   type AudienceSnapshot,
   type Client,
 } from "@/lib/data/portal";
-import { formatDay, isValidMonthParam, monthOf, todayIn } from "@/lib/dates";
+import { formatDay, formatRange, isValidMonthParam, monthOf, todayIn } from "@/lib/dates";
 import { createTimer, type Timer } from "@/lib/timing";
 import { compare, MetricResolver, onlyEnabledSources, type DateRange } from "@/lib/metrics/aggregate";
 import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
@@ -206,6 +206,80 @@ export function buildStore(val: (key: string, r?: DateRange) => number | null, r
 
   return { salesTiles, trafficTiles, funnel, tables };
 }
+
+/** Weekly ad spend against store sales, columns in order. */
+export const ECOM_COLUMNS: { key: string; label: string }[] = [
+  { key: "ecom_ad_spend", label: "Ad Spend" },
+  { key: "ads_purchases", label: "Meta Purchases" },
+  { key: "shop_orders", label: "Orders" },
+  { key: "shop_new_customers", label: "New Customers" },
+  { key: "shop_total_sales", label: "Total Sales" },
+  { key: "ecom_roas", label: "Blended ROAS" },
+  { key: "ecom_ncac", label: "NCAC" },
+  { key: "ads_cost_per_purchase", label: "Cost / Purchase" },
+  { key: "shop_aov", label: "AOV" },
+];
+const ECOM_BASE = ["ads_spend", "gads_spend", "ads_purchases", "shop_orders", "shop_new_customers", "shop_total_sales"];
+
+/**
+ * Ad spend against store sales, week by week (from weekly ecom ads sheets or
+ * Shopify weekly exports), for every week that overlaps the range. The total
+ * row adds up those weeks and works the rates out again.
+ */
+export function buildEcom(resolver: MetricResolver, data: { period: { metric_key: string; period_start: string; period_end: string; dimension?: string }[] }, range: DateRange) {
+  const seen = new Map<string, DateRange>();
+  for (const p of data.period) {
+    if ((p.dimension ?? "") !== "" || !ECOM_BASE.includes(p.metric_key)) continue;
+    const days = (Date.parse(p.period_end) - Date.parse(p.period_start)) / 86_400_000 + 1;
+    if (days > 16 || p.period_end < range.start || p.period_start > range.end) continue;
+    seen.set(`${p.period_start}|${p.period_end}`, { start: p.period_start, end: p.period_end });
+  }
+  const weeks = [...seen.values()].sort((a, b) => a.start.localeCompare(b.start));
+  const v = (key: string, r: DateRange) => resolver.resolve(key, r).value;
+  // Only weeks with both ad spend and store sales or customers say anything here.
+  const rows = weeks
+    .map((w) => ({ range: w, label: formatRange(w).replace(/, \d{4}$/, ""), values: ECOM_COLUMNS.map((c) => v(c.key, w)) }))
+    .filter((r) => r.values[0] !== null && r.values.slice(1, 5).some((x) => x !== null));
+  if (!rows.length) return null;
+
+  const sum = (key: string) => {
+    const parts = rows.map((r) => v(key, r.range)).filter((x): x is number => x !== null);
+    return parts.length ? parts.reduce((a, b) => a + b, 0) : null;
+  };
+  const div = (a: number | null, b: number | null) => (a === null || b === null || b === 0 ? null : a / b);
+  const meta = sum("ads_spend");
+  const google = sum("gads_spend");
+  const spend = meta === null && google === null ? null : (meta ?? 0) + (google ?? 0);
+  const purchases = sum("ads_purchases");
+  const orders = sum("shop_orders");
+  const customers = sum("shop_new_customers");
+  const sales = sum("shop_total_sales");
+  const total: Record<string, number | null> = {
+    ecom_ad_spend: spend,
+    ads_purchases: purchases,
+    shop_orders: orders,
+    shop_new_customers: customers,
+    shop_total_sales: sales,
+    ecom_roas: div(sales, spend),
+    ecom_ncac: div(spend, customers),
+    ads_cost_per_purchase: div(meta, purchases),
+    shop_aov: div(sales, orders),
+  };
+  const lastWeek = rows.at(-1)!.range;
+  const target = v("ads_ncac_target", { start: rows[0].range.start, end: lastWeek.end });
+  const keys = ECOM_COLUMNS.map((c) => c.key).filter((k, i) => total[k] !== null || rows.some((r) => r.values[i] !== null));
+  return {
+    keys,
+    rows: rows.map((r) => ({ label: r.label, values: keys.map((k) => r.values[ECOM_COLUMNS.findIndex((c) => c.key === k)]) })),
+    total: keys.map((k) => total[k]),
+    totals: total,
+    target,
+    span: formatRange({ start: rows[0].range.start, end: lastWeek.end }),
+    tiles: ["ecom_roas", "ecom_ncac", "ecom_ad_spend", "shop_total_sales", "shop_new_customers", "ads_cost_per_purchase"].filter((k) => total[k] !== null),
+  };
+}
+
+export const ECOM_LABELS = Object.fromEntries(ECOM_COLUMNS.map((c) => [c.key, c.label]));
 
 export const FUNNEL_LABELS: Record<string, string> = {
   shop_sessions: "Visited the store",
@@ -398,6 +472,9 @@ export async function loadReport(client: Client, search: Search, opts: { publish
   const store = enabled.has("shopify") ? buildStore((key, r) => val(key, r), resolver, range) : null;
   const hasStore = store !== null && (store.salesTiles.length > 0 || store.trafficTiles.length > 0 || store.tables.length > 0);
 
+  // Ad spend against store sales, week by week, for ecom clients.
+  const ecom = enabled.has("meta_ads") || enabled.has("google_ads") ? buildEcom(resolver, data, range) : null;
+
   // Google Search (Search Console): rankings for the search terms people used.
   const hasSearch = enabled.has("search_console") && val("gsc_impressions") !== null;
   const searchTable = (dimension: "query" | "page" | "device" | "country" | "appearance", limit: number) =>
@@ -548,6 +625,7 @@ export async function loadReport(client: Client, search: Search, opts: { publish
     { id: "video", label: "Video", show: showVideo },
     { id: "ads", label: "Meta Ads", show: hasAds },
     { id: "google-ads", label: "Google Ads", show: hasGoogleAds },
+    { id: "ecom-ads", label: "Ads to Sales", show: ecom !== null },
     { id: "mom", label: "Comparison", show: compareRange !== null && (momKeys.length > 0 || social.compareCards.length > 0) },
     { id: "trends", label: "Trends", show: trends.length > 0 },
   ].filter((n) => n.show);
@@ -617,6 +695,7 @@ export async function loadReport(client: Client, search: Search, opts: { publish
     websiteAudience,
     hasStore,
     store,
+    ecom,
     hasSearch,
     searchQueries,
     topRanked,

@@ -5,6 +5,7 @@
  */
 import { SOURCE_LABELS } from "@/lib/metrics/types";
 import { BatchBuilder } from "./batch";
+import { ecomWeeklyParser } from "./parsers/ecom-weekly";
 import { ga4Parser } from "./parsers/ga4";
 import { googleAdsParser } from "./parsers/google-ads";
 import { googleAdsInsightsParser } from "./parsers/google-ads-insights";
@@ -26,6 +27,7 @@ export const PARSERS: Parser[] = [
   googleAdsInsightsParser,
   searchConsoleParser,
   shopifyParser,
+  ecomWeeklyParser,
   tiktokParser,
   linkedinParser,
 ];

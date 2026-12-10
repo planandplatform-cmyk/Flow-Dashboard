@@ -248,3 +248,20 @@ describe("monthly view without proration", () => {
     expect(new MetricResolver(data).resolve("li_impressions", july).estimated).toBe(true);
   });
 });
+
+describe("ecom ads", () => {
+  it("works out blended ROAS and NCAC across Meta and Shopify", () => {
+    const week = { period_start: "2026-11-24", period_end: "2026-11-30", dimension: "", dimension_value: "" };
+    const r = new MetricResolver({
+      daily: [],
+      period: [
+        { ...week, source: "meta_ads", metric_key: "ads_spend", value: 400 },
+        { ...week, source: "shopify", metric_key: "shop_total_sales", value: 1000 },
+        { ...week, source: "shopify", metric_key: "shop_new_customers", value: 8 },
+      ],
+    } as never);
+    const range = { start: "2026-11-24", end: "2026-11-30" };
+    expect(r.resolve("ecom_roas", range).value).toBe(2.5);
+    expect(r.resolve("ecom_ncac", range).value).toBe(50);
+  });
+});

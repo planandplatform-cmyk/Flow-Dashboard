@@ -20,7 +20,7 @@ import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
 import { formatMetric } from "@/lib/metrics/format";
 import { GLOSSARY } from "@/lib/metrics/glossary";
 import { SOCIAL_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
-import { ADS_TABLE, AUCTION_KEYS, CHANNEL_IDS, TOP_POSITION, AUCTION_LABELS, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, loadReport, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS } from "@/lib/report/load";
+import { ADS_TABLE, AUCTION_KEYS, CHANNEL_IDS, TOP_POSITION, AUCTION_LABELS, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, loadReport, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, ECOM_LABELS } from "@/lib/report/load";
 import { describeRange, periodQuery } from "@/lib/report/period";
 
 export const metadata: Metadata = { title: "Performance Report" };
@@ -81,6 +81,7 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
     websiteAudience,
     hasStore,
     store,
+    ecom,
     hasSearch,
     searchQueries,
     topRanked,
@@ -873,6 +874,53 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
                 ))}
               </div>
             )}
+          </Section>
+        )}
+
+        {/* Ad spend against store sales, week by week */}
+        {ecom && (
+          <Section id="ecom-ads" number={next()} title="Ads to Sales" intro={`Ad spend next to store sales for each week from ${ecom.span}.`}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {ecom.tiles.map((k) => (
+                <KpiTile
+                  key={k}
+                  metricKey={k}
+                  label={ECOM_LABELS[k] === "NCAC" ? "New Customer Cost (NCAC)" : undefined}
+                  value={ecom.totals[k]}
+                  caption={k === "ecom_ncac" && ecom.target !== null ? `Target ${formatMetric("ecom_ncac", ecom.target)}` : undefined}
+                />
+              ))}
+            </div>
+            {ecom.target !== null && ecom.totals.ecom_ncac !== null && (
+              <p className={`mt-3 text-sm ${ecom.totals.ecom_ncac <= ecom.target ? "text-positive" : "text-negative"}`}>
+                {ecom.totals.ecom_ncac <= ecom.target
+                  ? `Each new customer cost ${formatMetric("ecom_ncac", ecom.totals.ecom_ncac)}, within the ${formatMetric("ecom_ncac", ecom.target)} target.`
+                  : `Each new customer cost ${formatMetric("ecom_ncac", ecom.totals.ecom_ncac)}, above the ${formatMetric("ecom_ncac", ecom.target)} target.`}
+              </p>
+            )}
+            <div className="mt-6">
+              <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-fg-secondary">Week by week</h3>
+              <DataTable
+                caption="Ad spend and store sales by week"
+                columns={[{ label: "Week" }, ...ecom.keys.map((k) => ({ label: <MetricLabel metricKey={k} label={ECOM_LABELS[k]} />, align: "right" as const }))]}
+                rows={[
+                  ...ecom.rows.map((row) => [row.label, ...row.values.map((v, i) => formatMetric(ecom.keys[i], v))]),
+                  [
+                    <span key="total" className="font-semibold text-fg">
+                      Total
+                    </span>,
+                    ...ecom.total.map((v, i) => (
+                      <span key={i} className="font-semibold text-fg">
+                        {formatMetric(ecom.keys[i], v)}
+                      </span>
+                    )),
+                  ],
+                ]}
+              />
+              <p className="mt-2 text-xs text-fg-muted">
+                Blended ROAS counts every store sale against all ad spend, not only sales an ad platform claims. NCAC is ad spend for each new customer.
+              </p>
+            </div>
           </Section>
         )}
 
