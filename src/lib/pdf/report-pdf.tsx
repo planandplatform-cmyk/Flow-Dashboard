@@ -71,10 +71,32 @@ const PDF_PARTS: Record<string, { id: string; label: string }[]> = {
 };
 const LABELS = new Map([...PDF_SECTIONS, ...Object.values(PDF_PARTS).flat()].map((x) => [x.id, x.label]));
 
-export async function renderReportPdf(report: Report, theme: PdfThemeName, omit?: Set<string>): Promise<Buffer> {
+/**
+ * Blocks (a heading with its table, a row of cards) are normally kept on one
+ * page. With keepTogether off they may split across pages instead; the PDF
+ * library can miscalculate where a kept-together block goes after a page
+ * break, so that is the first fallback. Read while the document renders, so
+ * renders run one at a time.
+ */
+const layout = { keepTogether: true };
+let queue: Promise<unknown> = Promise.resolve();
+
+export async function renderReportPdf(report: Report, theme: PdfThemeName, omit?: Set<string>, opts: { keepTogether?: boolean } = {}): Promise<Buffer> {
   registerFonts();
-  return renderToBuffer(<ReportPdf report={report} t={theme === "print" ? PRINT : DARK} omit={omit} />);
+  const run = queue.then(async () => {
+    layout.keepTogether = opts.keepTogether ?? true;
+    try {
+      return await renderToBuffer(<ReportPdf report={report} t={theme === "print" ? PRINT : DARK} omit={omit} />);
+    } finally {
+      layout.keepTogether = true;
+    }
+  });
+  queue = run.catch(() => undefined);
+  return run;
 }
+
+/** Time the fallback may spend looking for a broken section (the route stops at 60 seconds). */
+const FALLBACK_BUDGET_MS = 35_000;
 
 /**
  * The PDF, even when one section cannot be drawn: on failure, each section is
@@ -97,7 +119,16 @@ export async function renderReportPdfSafely(
     return { pdf: await renderReportPdf(report, theme), omitted: null, error: null };
   } catch (e) {
     const error = e instanceof Error ? e : new Error(String(e));
+    // First: everything, with blocks allowed to split across pages.
+    try {
+      return { pdf: await renderReportPdf(report, theme, undefined, { keepTogether: false }), omitted: null, error };
+    } catch {
+      // Something else is wrong; find the section.
+    }
+    const deadline = Date.now() + FALLBACK_BUDGET_MS;
+    const outOfTime = () => Date.now() > deadline;
     for (const { id } of PDF_SECTIONS) {
+      if (outOfTime()) break;
       let pdf: Buffer;
       try {
         pdf = await renderReportPdf(report, theme, new Set([id]));
@@ -107,6 +138,7 @@ export async function renderReportPdfSafely(
       // Found the section: keep as much of it as possible by leaving out one part instead.
       const parts = PDF_PARTS[id] ?? [];
       for (const part of parts) {
+        if (outOfTime()) return { pdf, omitted: id, error };
         try {
           return { pdf: await renderReportPdf(report, theme, new Set([part.id])), omitted: part.id, error };
         } catch {
@@ -118,12 +150,13 @@ export async function renderReportPdfSafely(
       const left = new Set(parts.map((p) => p.id));
       let best: Buffer | null = null;
       try {
-        best = await renderReportPdf(report, theme, new Set([...left]));
+        if (parts.length && !outOfTime()) best = await renderReportPdf(report, theme, new Set([...left]));
       } catch {
         // The section fails even without its parts.
       }
       if (best) {
         for (const part of parts) {
+          if (outOfTime()) break;
           left.delete(part.id);
           try {
             best = await renderReportPdf(report, theme, new Set([...left]));
@@ -214,7 +247,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {!omit.has("summary") && (
         <View style={s.section}>
           <Heading s={s} n={next()} title="Executive Summary" />
-          <View wrap={false} style={{ backgroundColor: t.heroBg, borderRadius: 8, padding: 16, borderLeftWidth: 3, borderLeftColor: t.accent }}>
+          <View wrap={layout.keepTogether ? false : undefined} style={{ backgroundColor: t.heroBg, borderRadius: 8, padding: 16, borderLeftWidth: 3, borderLeftColor: t.accent }}>
             <Text style={{ fontSize: 15, fontWeight: 600, color: t.name === "dark" ? "#ffffff" : t.fg, lineHeight: 1.25 }}>
               {commentary?.headline ?? `${r.client.name} performance for ${describeRange(range)}`}
             </Text>
@@ -250,7 +283,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
             <Heading s={s} n={next()} title="Understanding Key Social Media Terms" />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               {GLOSSARY.map((g) => (
-                <View key={g.id} wrap={false} style={[s.card, { width: "49%", padding: 8 }]}>
+                <View key={g.id} wrap={layout.keepTogether ? false : undefined} style={[s.card, { width: "49%", padding: 8 }]}>
                   <Text style={{ fontWeight: 600, color: t.accentText }}>{g.term}</Text>
                   <Text style={[s.body, { fontSize: 8, marginTop: 2 }]}>{g.definition}</Text>
                 </View>
@@ -262,7 +295,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Social overview */}
         {!omit.has("social") && socials.length > 0 && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Social Media Performance Overview" />
               <Text style={[s.body, { marginBottom: 8 }]}>
                 Each platform keeps its own metric names and the dates it supplied. Only measures with the same name are combined.
@@ -278,7 +311,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               />
             </View>
             {social.visibilityBars.length > 1 && (
-              <View wrap={false} style={[s.card, { marginTop: 10 }]}>
+              <View wrap={layout.keepTogether ? false : undefined} style={[s.card, { marginTop: 10 }]}>
                 <Text style={[s.h3, { fontSize: 10, marginBottom: 8 }]}>Supplied visibility measures by platform</Text>
                 <Bars t={t} bars={social.visibilityBars} />
                 {social.visibilityNote && <Text style={{ marginTop: 6, fontSize: 7.5, color: t.fgMuted }}>{social.visibilityNote}</Text>}
@@ -292,7 +325,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
           <View style={s.section}>
             <Heading s={s} n={next()} title="Platform Performance Breakdown" />
             {social.platforms.map((p, i) => (
-              <View key={p.source} wrap={false} style={[s.card, { marginTop: i ? 10 : 0, borderLeftWidth: 3, borderLeftColor: t.accent, padding: 12 }]}>
+              <View key={p.source} wrap={layout.keepTogether ? false : undefined} style={[s.card, { marginTop: i ? 10 : 0, borderLeftWidth: 3, borderLeftColor: t.accent, padding: 12 }]}>
                 <Chip label={p.label} color={p.color} />
                 <Text style={[s.h3, { marginTop: 6 }]}>{p.headline}</Text>
                 {p.body && <Text style={[s.body, { marginTop: 3 }]}>{p.body}</Text>}
@@ -306,7 +339,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               </View>
             ))}
             {social.competitors && (
-              <View wrap={false} style={{ marginTop: 14 }}>
+              <View wrap={layout.keepTogether ? false : undefined} style={{ marginTop: 14 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 }}>
                   <Chip label="LinkedIn" color={PLATFORM_COLORS.linkedin} />
                   <Text style={{ fontSize: 11, fontWeight: 600 }}>Competitor comparison</Text>
@@ -321,7 +354,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Website */}
         {!omit.has("website") && r.hasWebsite && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Website Performance" />
               {!omit.has("website-commentary") && narratives.ga4?.body && <Text style={[s.body, { marginBottom: 8 }]}>{narratives.ga4.body}</Text>}
               {!omit.has("website-tiles") && (
@@ -355,7 +388,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 const rest = table.keys.length;
                 const firstWidth = first === "Page" ? 100 - rest * 13 : 100 - rest * 14;
                 return (
-                  <View key={title} style={{ marginTop: 10 }} wrap={false}>
+                  <View key={title} style={{ marginTop: 10 }} wrap={layout.keepTogether ? false : undefined}>
                     <Text style={[s.label, { marginBottom: 4 }]}>{title}</Text>
                     <Table
                       s={s}
@@ -373,7 +406,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 {[r.websiteAudience.slice(0, 3), r.websiteAudience.slice(3)]
                   .filter((row) => row.length > 0)
                   .map((row, i) => (
-                    <View key={i} style={[s.row, { marginTop: i ? 6 : 0 }]} wrap={false}>
+                    <View key={i} style={[s.row, { marginTop: i ? 6 : 0 }]} wrap={layout.keepTogether ? false : undefined}>
                       {row.map((d) => (
                         <ShareCard key={d.type} s={s} t={t} title={d.title} items={d.items} />
                       ))}
@@ -391,7 +424,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Online store (Shopify) */}
         {!omit.has("store") && r.hasStore && r.store && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Online Store" />
               {narratives.shopify?.body && <Text style={[s.body, { marginBottom: 8 }]}>{narratives.shopify.body}</Text>}
               {r.store.salesTiles.length > 0 && (
@@ -413,7 +446,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               )}
             </View>
             {r.store.funnel.length > 1 && (
-              <View style={{ marginTop: 10 }} wrap={false}>
+              <View style={{ marginTop: 10 }} wrap={layout.keepTogether ? false : undefined}>
                 <Text style={[s.label, { marginBottom: 4 }]}>Shopping funnel</Text>
                 <Table
                   s={s}
@@ -428,7 +461,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               const rest = table.keys.length;
               const firstWidth = Math.max(28, 100 - rest * (rest > 4 ? 12 : 14));
               return (
-                <View key={table.id} style={{ marginTop: 10 }} wrap={false}>
+                <View key={table.id} style={{ marginTop: 10 }} wrap={layout.keepTogether ? false : undefined}>
                   <Text style={[s.label, { marginBottom: 4 }]}>{table.title}</Text>
                   <Table
                     s={s}
@@ -446,7 +479,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Google Search */}
         {!omit.has("search") && r.hasSearch && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Google Search Rankings" />
               {narratives.search_console?.body && <Text style={[s.body, { marginBottom: 8 }]}>{narratives.search_console.body}</Text>}
               <View style={s.row}>
@@ -455,7 +488,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 ))}
               </View>
             </View>
-            <View style={[s.row, { marginTop: 10 }]} wrap={false}>
+            <View style={[s.row, { marginTop: 10 }]} wrap={layout.keepTogether ? false : undefined}>
               <View style={[s.card, { flex: 1, alignSelf: "flex-start" }]}>
                 <Text style={s.label}>Search terms in the top {TOP_POSITION}</Text>
                 <Text style={{ fontSize: 22, lineHeight: 1.25, fontWeight: 600, color: t.accentText, marginTop: 6, marginBottom: 2 }}>{r.topRanked.length}</Text>
@@ -496,7 +529,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
             )
               .filter(([, , rows]) => rows.length > 0)
               .map(([title, first, rows]) => (
-                <View key={title} style={{ marginTop: 10 }} wrap={false}>
+                <View key={title} style={{ marginTop: 10 }} wrap={layout.keepTogether ? false : undefined}>
                   <Text style={[s.label, { marginBottom: 4 }]}>{title}</Text>
                   <Table
                     s={s}
@@ -519,7 +552,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Content */}
         {!omit.has("content") && r.show.content && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Content and Engagement Analysis" />
               {notes.content && <Text style={[s.body, { marginBottom: 8 }]}>{notes.content}</Text>}
               {r.posts.length > 0 && (
@@ -541,7 +574,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
             </View>
             <View style={[s.row, { flexWrap: "wrap", marginTop: 8 }]}>
               {social.contentTypes.map((c) => (
-                <View key={c.title} wrap={false} style={[s.card, { width: "49%" }]}>
+                <View key={c.title} wrap={layout.keepTogether ? false : undefined} style={[s.card, { width: "49%" }]}>
                   <Text style={[s.label, { marginBottom: 6 }]}>{c.title}</Text>
                   <Bars t={t} bars={c.bars} />
                   {c.note && <Text style={{ marginTop: 5, fontSize: 7, color: t.fgMuted }}>{c.note}</Text>}
@@ -642,7 +675,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Ads */}
         {!omit.has("ads") && r.hasAds && r.adsRange && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
             <Heading s={s} n={next()} title="Meta Ad Performance" />
             <View style={[s.card, { borderLeftWidth: 3, borderLeftColor: t.accent }]}>
               <Text style={s.eyebrow}>Meta Ads (paid) · {formatRange(r.adsRange)}</Text>
@@ -655,17 +688,17 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               )}
             </View>
             </View>
-            <View style={[s.row, { marginTop: 8 }]} wrap={false}>
+            <View style={[s.row, { marginTop: 8 }]} wrap={layout.keepTogether ? false : undefined}>
               <Kpi s={s} t={t} metricKey="ads_leads" label="Leads Generated" value={val("ads_leads", r.adsRange)} comparison={r.adsCmp("ads_leads")} caption={formatRange(r.adsRange)} />
               <Kpi s={s} t={t} metricKey="ads_reach" label="Total Reach" value={val("ads_reach", r.adsRange)} comparison={r.adsCmp("ads_reach")} caption="Different people reached" />
               <Kpi s={s} t={t} metricKey="ads_spend" value={val("ads_spend", r.adsRange)} comparison={r.adsCmp("ads_spend")} caption={`${daysBetween(r.adsRange)} days of activity`} />
             </View>
-            <View style={[s.row, { marginTop: 8 }]} wrap={false}>
+            <View style={[s.row, { marginTop: 8 }]} wrap={layout.keepTogether ? false : undefined}>
               <Kpi s={s} t={t} metricKey="ads_spend" label={`Spend in ${period.label}`} value={val("ads_spend")} comparison={mom("ads_spend")} caption={period.month ? "Calendar month" : "Selected dates"} />
               <Kpi s={s} t={t} metricKey="ads_leads" label={`Leads in ${period.label}`} value={val("ads_leads")} comparison={mom("ads_leads")} caption={period.month ? "Calendar month" : "Selected dates"} />
             </View>
             {r.adsTrends.find((x) => x.key === "ads_spend") && (
-              <View style={{ flexDirection: "row", marginTop: 8 }} wrap={false}>
+              <View style={{ flexDirection: "row", marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
                 <TrendChart
                   s={s}
                   t={t}
@@ -675,7 +708,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 />
               </View>
             )}
-            <View style={{ marginTop: 8 }} wrap={false}>
+            <View style={{ marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
               <Table
                 s={s}
                 t={t}
@@ -691,7 +724,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Google Ads */}
         {!omit.has("google-ads") && r.hasGoogleAds && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Google Ads Performance" />
               <View style={[s.card, { borderLeftWidth: 3, borderLeftColor: t.accent }]}>
                 <Text style={s.eyebrow}>Google Ads (paid) · {describeRange(range)}</Text>
@@ -709,7 +742,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 ))}
               </View>
             </View>
-            <View style={{ marginTop: 8 }} wrap={false}>
+            <View style={{ marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
               <Table
                 s={s}
                 t={t}
@@ -727,7 +760,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
             )
               .filter(([, , rows]) => rows.length > 0)
               .map(([title, col, rows]) => (
-                <View key={title} style={{ marginTop: 8 }} wrap={false}>
+                <View key={title} style={{ marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
                   <Text style={[s.label, { marginBottom: 4 }]}>{title}</Text>
                   <Table
                     s={s}
@@ -745,7 +778,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 </View>
               ))}
             {r.googleCampaigns.length > 0 && (
-              <View style={{ marginTop: 8 }} wrap={false}>
+              <View style={{ marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
                 <Text style={[s.label, { marginBottom: 4 }]}>By campaign</Text>
                 <Table
                   s={s}
@@ -763,7 +796,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               </View>
             )}
             {r.googleAuction.length > 0 && (
-              <View style={{ marginTop: 8 }} wrap={false}>
+              <View style={{ marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
                 <Text style={[s.label, { marginBottom: 4 }]}>Auction insights</Text>
                 <Table
                   s={s}
@@ -778,7 +811,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               </View>
             )}
             {r.googleDemographics.length > 0 && (
-              <View style={[s.row, { marginTop: 8 }]} wrap={false}>
+              <View style={[s.row, { marginTop: 8 }]} wrap={layout.keepTogether ? false : undefined}>
                 {r.googleDemographics.map((d) => (
                   <ShareCard key={d.type} s={s} t={t} title={d.title} items={d.items} />
                 ))}
@@ -790,7 +823,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         {/* Ad spend against store sales, week by week */}
         {!omit.has("ecom-ads") && r.ecom && (
           <View style={s.section}>
-            <View wrap={false}>
+            <View wrap={layout.keepTogether ? false : undefined}>
               <Heading s={s} n={next()} title="Ads to Sales" />
               <Text style={[s.body, { marginBottom: 8 }]}>Ad spend next to store sales for each week from {r.ecom.span}.</Text>
               {[r.ecom.tiles.slice(0, 3), r.ecom.tiles.slice(3)]
@@ -812,7 +845,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 </Text>
               )}
             </View>
-            <View style={{ marginTop: 10 }} wrap={false}>
+            <View style={{ marginTop: 10 }} wrap={layout.keepTogether ? false : undefined}>
               <Text style={[s.label, { marginBottom: 4 }]}>Week by week</Text>
               <Table
                 s={s}
@@ -874,7 +907,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 const prefix = def.source === "combined" ? "" : `${SOURCE_LABELS[def.source as DataSource]} `;
                 const color = c.sentiment === "positive" ? t.positive : c.sentiment === "negative" ? t.negative : t.fgSecondary;
                 return (
-                  <View key={k} wrap={false} style={[s.card, { flex: 1, borderTopWidth: 2.5, borderTopColor: c.sentiment ? color : t.line }]}>
+                  <View key={k} wrap={layout.keepTogether ? false : undefined} style={[s.card, { flex: 1, borderTopWidth: 2.5, borderTopColor: c.sentiment ? color : t.line }]}>
                     <Text style={[s.label, { fontSize: 6.5 }]}>{`${prefix}${def.label}`}</Text>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 5 }}>
                       {c.direction && c.direction !== "flat" && <Triangle up={c.direction === "up"} color={color} size={8} />}
@@ -888,7 +921,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
               })}
             </Grid>
             {social.limitations.length > 0 && (
-              <View wrap={false} style={[s.card, { marginTop: 8, borderColor: t.accent }]}>
+              <View wrap={layout.keepTogether ? false : undefined} style={[s.card, { marginTop: 8, borderColor: t.accent }]}>
                 <Text style={{ fontSize: 9.5, fontWeight: 600, color: t.accentText, marginBottom: 4 }}>Comparison limitations</Text>
                 {social.limitations.map((l) => (
                   <Text key={l} style={{ fontSize: 8, color: t.fgSecondary, marginTop: 2 }}>
@@ -924,7 +957,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
 
         {/* Conclusion */}
         {!omit.has("conclusion") && commentary?.conclusion && (
-          <View style={s.section} wrap={false}>
+          <View style={s.section} wrap={layout.keepTogether ? false : undefined}>
             <Heading s={s} n={next()} title="Conclusion" />
             <View style={{ backgroundColor: t.conclusionBg, borderRadius: 8, padding: 16, borderLeftWidth: 3, borderLeftColor: t.accent }}>
               <Paragraphs text={commentary.conclusion} style={{ color: t.conclusionText, fontSize: 9.5, lineHeight: 1.6 }} />
@@ -933,7 +966,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
         )}
         {/* Sources */}
         {social.sourceNotes.length > 0 && (
-          <View style={s.section} wrap={false}>
+          <View style={s.section} wrap={layout.keepTogether ? false : undefined}>
             <Text style={{ fontSize: 11, fontWeight: 600, marginBottom: 6 }}>Source and methodology notes</Text>
             <View style={s.card}>
               {[...social.sourceNotes, { label: "Calculation policy", text: "No estimates are shown as fact. Only measures with the same name are combined, and rates are calculated from their parts. Anything a platform did not supply is marked Not available." }].map((n, i) => (
@@ -975,7 +1008,7 @@ function Grid({ columns, lead, children }: { columns: number; lead: React.ReactN
   const rows: React.ReactNode[][] = [];
   for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
   const row = (cells: React.ReactNode[], key: number) => (
-    <View key={key} style={{ flexDirection: "row", gap: 8, marginTop: key ? 8 : 0 }} wrap={false}>
+    <View key={key} style={{ flexDirection: "row", gap: 8, marginTop: key ? 8 : 0 }} wrap={layout.keepTogether ? false : undefined}>
       {cells}
       {Array.from({ length: columns - cells.length }, (_, i) => (
         <View key={`pad${i}`} style={{ flex: 1 }} />
@@ -984,7 +1017,7 @@ function Grid({ columns, lead, children }: { columns: number; lead: React.ReactN
   );
   return (
     <>
-      <View wrap={false}>
+      <View wrap={layout.keepTogether ? false : undefined}>
         {lead}
         {rows[0] && row(rows[0], 0)}
       </View>
@@ -1102,7 +1135,7 @@ function Kpi({
   const c = comparison && comparison.direction !== null ? comparison : null;
   const color = c?.sentiment === "positive" ? t.positive : c?.sentiment === "negative" ? t.negative : t.fgSecondary;
   return (
-    <View wrap={false} style={[s.card, { flex: 1, borderTopWidth: 2, borderTopColor: t.accent }]}>
+    <View wrap={layout.keepTogether ? false : undefined} style={[s.card, { flex: 1, borderTopWidth: 2, borderTopColor: t.accent }]}>
       <Text style={{ fontSize: big ? 22 : 18, fontWeight: 600, color: t.accentText, lineHeight: 1.15 }}>{formatMetric(metricKey, value)}</Text>
       <Text style={[s.label, { marginTop: 4 }]}>{label ?? METRICS[metricKey]?.label ?? metricKey}</Text>
       {caption && <Text style={{ fontSize: 7, color: t.fgMuted, marginTop: 2 }}>{caption}</Text>}
@@ -1188,7 +1221,7 @@ function Table({
 
 function ShareCard({ s, t, title, items }: { s: S; t: PdfTheme; title: string; items: { bucket: string; share: number }[] }) {
   return (
-    <View wrap={false} style={[s.card, { flex: 1 }]}>
+    <View wrap={layout.keepTogether ? false : undefined} style={[s.card, { flex: 1 }]}>
       <Text style={[s.label, { marginBottom: 6 }]}>{title}</Text>
       {items.slice(0, 8).map((it) => (
         <View key={it.bucket} style={{ marginBottom: 5 }}>
@@ -1231,7 +1264,7 @@ function TrendChart({ s, t, series, eventMonths, width = 240 }: { s: S; t: PdfTh
   const labelIdx = [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
 
   return (
-    <View wrap={false} style={[s.card, { flex: 1 }]}>
+    <View wrap={layout.keepTogether ? false : undefined} style={[s.card, { flex: 1 }]}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
         <Text style={[s.label, { maxWidth: "65%" }]}>{series.label}</Text>
         {latest && (
