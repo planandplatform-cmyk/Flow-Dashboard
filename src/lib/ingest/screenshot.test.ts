@@ -97,6 +97,31 @@ describe("building the batch from reviewed values", () => {
     expect(r.warnings.join(" ")).toMatch(/missing: Reposts/);
   });
 
+  it("reads TikTok and adds likes, comments and shares into interactions", () => {
+    const r = buildScreenshotResult({
+      platform: "tiktok",
+      period: july,
+      campaignName: null,
+      metrics: [
+        { key: "tt_views", value: 12400 },
+        { key: "tt_profile_views", value: 310 },
+        { key: "tt_likes", value: 900 },
+        { key: "tt_comments", value: 45 },
+        { key: "tt_shares", value: 30 },
+        { key: "tt_followers", value: 1820 },
+        { key: "tt_net_new_followers", value: 64 },
+      ],
+      breakdowns: [{ type: "gender", bucket: "Female", percent: 61 }],
+    });
+    expect(r.ok).toBe(true);
+    const period = Object.fromEntries(r.batch.period.map((p) => [p.metric_key, p.value]));
+    expect(period).toMatchObject({ tt_views: 12400, tt_profile_views: 310, tt_interactions: 975, tt_net_new_followers: 64 });
+    expect(period.tt_likes).toBeUndefined();
+    expect(r.batch.daily).toEqual([expect.objectContaining({ metric_key: "tt_followers", date: "2026-07-31", value: 1820 })]);
+    expect(r.batch.snapshots[0]).toMatchObject({ platform: "tiktok", breakdown_type: "gender", share: 0.61 });
+    expect(r.warnings.join(" ")).not.toMatch(/missing/);
+  });
+
   it("creates a campaign for Meta Ads so the report's ad section shows", () => {
     const r = buildScreenshotResult({
       platform: "meta_ads",

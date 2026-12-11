@@ -8,12 +8,12 @@
  */
 import { z } from "zod";
 import { canBeNegative, METRICS } from "@/lib/metrics/config";
-import type { DataSource } from "@/lib/metrics/types";
+import { SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
 import { BatchBuilder } from "./batch";
 import { num, parseDate } from "./cells";
 import type { BreakdownType, ParseResult, Period } from "./types";
 
-export const SCREENSHOT_PLATFORMS = ["ga4", "meta_facebook", "meta_instagram", "meta_ads", "google_ads", "linkedin"] as const;
+export const SCREENSHOT_PLATFORMS = ["ga4", "meta_facebook", "meta_instagram", "meta_ads", "google_ads", "linkedin", "tiktok"] as const;
 export type ScreenshotPlatform = (typeof SCREENSHOT_PLATFORMS)[number];
 
 /** Files per batch. Claude reads up to 20 images at full detail, and PDFs up to about 100 pages. */
@@ -97,9 +97,26 @@ const LABELS: Record<ScreenshotPlatform, Record<string, string[]>> = {
     li_unique_visitors: ["Unique visitors"],
     li_button_clicks: ["Custom button clicks"],
   },
+  tiktok: {
+    tt_views: ["Post views", "Video views", "Views"],
+    tt_profile_views: ["Profile views"],
+    tt_likes: ["Likes"],
+    tt_comments: ["Comments"],
+    tt_shares: ["Shares"],
+    tt_followers: ["Total followers", "Followers"],
+    tt_net_new_followers: ["Net followers", "Follower growth (net)", "New followers (only if no net figure is shown)"],
+  },
 };
 
-const LINKEDIN_COMPONENTS = ["li_reactions", "li_comments", "li_reposts", "li_clicks"];
+/**
+ * Platforms that show interactions as separate counts: the parts are read on
+ * their own and added up here (never by the model).
+ */
+const COMPONENTS: Partial<Record<ScreenshotPlatform, { total: string; parts: string[] }>> = {
+  linkedin: { total: "li_interactions", parts: ["li_reactions", "li_comments", "li_reposts", "li_clicks"] },
+  tiktok: { total: "tt_interactions", parts: ["tt_likes", "tt_comments", "tt_shares"] },
+};
+const COMPONENT_KEYS = new Set(Object.values(COMPONENTS).flatMap((c) => c.parts));
 
 export const SCREENSHOT_BREAKDOWNS: BreakdownType[] = [
   "age", "gender", "country", "city", "language", "discovery_surface", "follower_status",
@@ -131,7 +148,7 @@ export function metricKeysFor(platform: ScreenshotPlatform): string[] {
 }
 
 export function labelFor(key: string): string {
-  if (LINKEDIN_COMPONENTS.includes(key)) return key.replace("li_", "").replace(/^\w/, (c) => c.toUpperCase());
+  if (COMPONENT_KEYS.has(key)) return key.replace(/^(li|tt)_/, "").replace(/^\w/, (c) => c.toUpperCase());
   return METRICS[key]?.label ?? key;
 }
 
@@ -150,7 +167,7 @@ export function extractionSchema(platform: ScreenshotPlatform) {
   const keys = metricKeysFor(platform) as [string, ...string[]];
   return z.object({
     is_analytics_screenshot: z.boolean().describe("False if no screenshot or PDF page is an analytics report for this platform."),
-    platform_seen: z.enum(["google_analytics", "facebook", "instagram", "meta_ads", "google_ads", "linkedin", "other", "unclear"]),
+    platform_seen: z.enum(["google_analytics", "facebook", "instagram", "meta_ads", "google_ads", "linkedin", "tiktok", "other", "unclear"]),
     date_range: z
       .object({
         start: z.string().describe("YYYY-MM-DD"),
@@ -298,15 +315,19 @@ export function buildScreenshotResult(data: ReviewedScreenshotData): ParseResult
     values.set(m.key, m.value);
   }
 
-  // LinkedIn interactions = clicks + reactions + comments + reposts.
-  const components = LINKEDIN_COMPONENTS.filter((k) => values.has(k));
-  for (const k of components) values.delete(k);
-  if (components.length) {
-    const sum = components.reduce((s, k) => s + (data.metrics.find((m) => m.key === k)?.value ?? 0), 0);
-    values.set("li_interactions", sum);
-    if (components.length < LINKEDIN_COMPONENTS.length) {
-      const missing = LINKEDIN_COMPONENTS.filter((k) => !components.includes(k)).map(labelFor);
-      b.warn(`LinkedIn interactions only include what was on screen; missing: ${missing.join(", ")}.`);
+  // Interactions = the separate counts added up (LinkedIn: clicks, reactions,
+  // comments, reposts; TikTok: likes, comments, shares).
+  const parts = COMPONENTS[platform];
+  if (parts) {
+    const found = parts.parts.filter((k) => values.has(k));
+    for (const k of found) values.delete(k);
+    if (found.length) {
+      const sum = found.reduce((s, k) => s + (data.metrics.find((m) => m.key === k)?.value ?? 0), 0);
+      values.set(parts.total, sum);
+      if (found.length < parts.parts.length) {
+        const missing = parts.parts.filter((k) => !found.includes(k)).map(labelFor);
+        b.warn(`${SOURCE_LABELS[platform]} interactions only include what was on screen; missing: ${missing.join(", ")}.`);
+      }
     }
   }
 
@@ -400,7 +421,7 @@ export function reviewExtraction(
   if (!extraction.is_analytics_screenshot) {
     errors.push("These do not look like analytics reports for the chosen platform.");
   }
-  const expected = { ga4: "google_analytics", meta_facebook: "facebook", meta_instagram: "instagram", meta_ads: "meta_ads", google_ads: "google_ads", linkedin: "linkedin" }[platform];
+  const expected = { ga4: "google_analytics", meta_facebook: "facebook", meta_instagram: "instagram", meta_ads: "meta_ads", google_ads: "google_ads", linkedin: "linkedin", tiktok: "tiktok" }[platform];
   if (extraction.platform_seen !== expected && extraction.platform_seen !== "unclear") {
     warnings.push(`These look like ${extraction.platform_seen.replace("_", " ")}, not the platform you chose. Check before saving.`);
   }

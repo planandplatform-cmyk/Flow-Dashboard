@@ -54,6 +54,8 @@ Also report any audience or discovery breakdowns shown as percentages (age, gend
 
 For LinkedIn Competitors analytics (tables ranking companies by Total followers, New followers, Total post metrics, or Total engagement metrics), report every company row in competitors: posts for Total post metrics, engagements for Total engagement metrics. Mark the row labeled "Your Page". Report the percent change under each value if shown, negative for a down arrow.
 
+For TikTok, report Likes, Comments, and Shares as their own keys; never add them up yourself.
+
 Report the date range shown in the files as exact dates if visible. If only a relative range such as "Last 28 days" is shown, set date_range to null and put that text in notes.`;
 
   let response;
@@ -100,7 +102,7 @@ Report only numbers printed in the report, exactly as printed. Never estimate or
 
 Skip percent changes, prior-period values, and rates such as engagement rate, CTR, DAU/MAU, or cost per result: the portal calculates rates itself. Durations are reported in minutes.
 
-For LinkedIn, report Reactions, Comments, and Reposts as their own keys; report New followers as li_net_new_followers and Total followers as li_followers. For website tables, report each row of sessions or users by channel, sessions or users by landing page, and views by page path in table_rows. For page rows use the path only, such as "/" or "/careers", even when the report shows a title like "Homepage (/)".
+For LinkedIn, report Reactions, Comments, and Reposts as their own keys; report New followers as li_net_new_followers and Total followers as li_followers. For TikTok, report Likes, Comments, and Shares as their own keys and Post views or Video views as tt_views. For website tables, report each row of sessions or users by channel, sessions or users by landing page, and views by page path in table_rows. For page rows use the path only, such as "/" or "/careers", even when the report shows a title like "Homepage (/)".
 
 Copy the report's own headline or key takeaway, executive summary, and conclusion into commentary, word for word.`;
 
