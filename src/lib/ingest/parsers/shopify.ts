@@ -32,6 +32,7 @@ const ROLES = {
   discounts: ["Discounts"],
   netSales: ["Net sales"],
   taxes: ["Taxes"],
+  shipping: ["Shipping charges", "Shipping"],
   orders: ["Orders", "Total orders"],
   sessions: ["Sessions", "Online store sessions"],
   visitors: ["Online store visitors", "Visitors"],
@@ -43,7 +44,7 @@ const ROLES = {
   returning: ["Returning customers"],
 };
 const IGNORE = [
-  "Returns", "Sales reversals", "Shipping", "Shipping charges", "Duties", "Additional fees", "Average order value",
+  "Returns", "Sales reversals", "Duties", "Additional fees", "Average order value",
   "Returning customer rate", "Conversion rate", "Online store conversion rate", "Net items sold", "Gross items sold*",
   "Product vendor", "Product type", "Variant title", "Variant SKU", "Product variant*", "Added to cart*", "Reached checkout*",
   "Completed checkout*", "Orders fulfilled", "Ordered item quantity", "Cost of goods sold", "Gross profit", "Gross margin",
@@ -57,6 +58,7 @@ const VALUES = [
   ["discounts", "shop_discounts"],
   ["netSales", "shop_net_sales"],
   ["taxes", "shop_taxes"],
+  ["shipping", "shop_shipping"],
   ["orders", "shop_orders"],
   ["sessions", "shop_sessions"],
   ["visitors", "shop_visitors"],

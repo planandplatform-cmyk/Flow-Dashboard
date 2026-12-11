@@ -1386,8 +1386,11 @@ export function getMetric(key: string): MetricDefinition {
 }
 
 /** Net follower changes and percent changes (LinkedIn competitors) can be below zero. */
+/** Store money can go below zero on a day when refunds outweigh sales. */
+const REFUNDABLE = new Set(["shop_total_sales", "shop_gross_sales", "shop_net_sales", "shop_taxes", "shop_shipping"]);
+
 export function canBeNegative(key: string): boolean {
-  return key.endsWith("_net_new_followers") || key.endsWith("_change");
+  return key.endsWith("_net_new_followers") || key.endsWith("_change") || REFUNDABLE.has(key);
 }
 
 export function isMetricKey(key: string): boolean {

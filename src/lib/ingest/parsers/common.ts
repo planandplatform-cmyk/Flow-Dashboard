@@ -26,7 +26,8 @@ export function mapHeaders<R extends string>(
     }
   }
   const ignored = ignore.map(norm);
-  const isIgnored = (h: string) => ignored.some((g) => (g.endsWith("*") ? h.startsWith(g.slice(0, -1)) : h === g));
+  // Comparison columns ("Orders (previous_period)") are the prior period, which has its own export.
+  const isIgnored = (h: string) => /previous[ _]period|\(comparison\)/.test(h) || ignored.some((g) => (g.endsWith("*") ? h.startsWith(g.slice(0, -1)) : h === g));
   return {
     idx,
     mapped: [...used].map((i) => headers[i]),

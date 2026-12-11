@@ -202,6 +202,19 @@ describe("Google Ads", () => {
 });
 
 describe("Shopify", () => {
+  it("accepts refund days with negative sales and skips comparison columns", () => {
+    const name = "Total sales over time - 2026-11-01 - 2026-11-03.csv";
+    const r = parse(name);
+    expect(r.errors).toEqual([]);
+    expect(r.unmappedColumns).toEqual([]);
+    const sum = (key: string) => r.batch.daily.filter((d) => d.metric_key === key && !d.dimension).reduce((s, d) => s + d.value, 0);
+    expect(sum("shop_total_sales")).toBe(360);
+    expect(sum("shop_net_sales")).toBe(350);
+    expect(sum("shop_shipping")).toBe(10);
+    expect(sum("shop_orders")).toBe(3);
+    expect(r.batch.daily.find((d) => d.metric_key === "shop_total_sales" && d.date === "2026-11-02")?.value).toBe(-25);
+  });
+
   const shopPeriod = (r: ReturnType<typeof parse>, key: string, dim: string, bucket: string) =>
     r.batch.period.find((p) => p.metric_key === key && p.dimension === dim && p.dimension_value === bucket)?.value;
 
