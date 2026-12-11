@@ -167,6 +167,10 @@ export const STORE_COLUMNS: Record<string, string> = {
   shop_net_sales: "Net Sales",
   shop_orders: "Orders",
   shop_aov: "Avg. Order",
+  shop_units_sold: "Units Sold",
+  shop_inventory_start: "Start Stock",
+  shop_inventory_end: "End Stock",
+  shop_sell_through: "Sell-Through",
 };
 
 export interface StoreTable {
@@ -182,6 +186,7 @@ export interface StoreTable {
 export function buildStore(val: (key: string, r?: DateRange) => number | null, resolver: MetricResolver, range: DateRange) {
   const has = (k: string) => val(k, range) !== null;
   const salesTiles = ["shop_total_sales", "shop_orders", "shop_aov", "shop_returning_customer_rate"].filter(has);
+  const stockTiles = ["shop_units_sold", "shop_sell_through", "shop_inventory_end"].filter(has);
   // Shopify's conversion rate (finished checkouts per visit) when the funnel
   // was uploaded; otherwise orders per visit.
   const conversion = has("shop_session_conversion") ? "shop_session_conversion" : has("shop_conversion_rate") ? "shop_conversion_rate" : null;
@@ -217,13 +222,19 @@ export function buildStore(val: (key: string, r?: DateRange) => number | null, r
     table("store-pos", "In-store sales by location", "Location", "shop_total_sales", "pos_location", salesCols, 10, "Point of sale (POS) sales at each store location."),
     table("store-staff", "In-store sales by staff member", "Staff member", "shop_total_sales", "staff", salesCols, 10),
     table("store-products", "Top products", "Product", "shop_total_sales", "product", ["shop_orders"], 10),
+    table("store-inventory", "Inventory by product", "Product", "shop_units_sold", "product", ["shop_inventory_start", "shop_inventory_end", "shop_sell_through"], 10, "Sell-through is units sold divided by units sold plus units left at the end."),
+    table("store-variants", "Inventory by variant", "Variant", "shop_units_sold", "variant", ["shop_inventory_start", "shop_inventory_end", "shop_sell_through"], 15),
+    table("store-marketing", "Sales by marketing channel", "Marketing channel", "shop_total_sales", "marketing_channel", [], 10),
+    table("store-referrer-sales", "Sales by referrer", "Referrer", "shop_total_sales", "referrer", [], 10),
+    table("store-referrers", "Store sessions by referrer", "Referrer", "shop_sessions", "referrer", [], 10),
+    table("store-social", "Store sessions from social media", "Social site", "shop_sessions", "social_referrer", [], 10),
     table("store-pages", "Store sessions by landing page", "Landing page", "shop_sessions", "landing_page", ["shop_visitors", "shop_cart_sessions", "shop_checkout_sessions", "shop_cart_rate"], 10, "The first page people saw on each visit."),
     table("store-devices", "Store sessions by device", "Device", "shop_sessions", "device", ["shop_visitors"], 5),
     table("store-cities", "Top cities by store sessions", "City", "shop_sessions", "city", ["shop_visitors"], 10),
     table("store-countries", "Top countries by store sessions", "Country", "shop_sessions", "country", ["shop_visitors"], 10),
   ].filter((t) => t.rows.length > 0);
 
-  return { salesTiles, trafficTiles, funnel, tables };
+  return { salesTiles, trafficTiles, stockTiles, funnel, tables };
 }
 
 /** Weekly ad spend against store sales, columns in order. */

@@ -229,6 +229,8 @@ function computeTotals(batch: IngestBatch): MetricTotal[] {
     if (!prev) return void acc.set(k, { source, metric_key: key, value, lastDate: date });
     if (def.aggregation.type === "last") {
       if (date >= prev.lastDate) Object.assign(prev, { value, lastDate: date });
+    } else if (def.aggregation.type === "first") {
+      if (date < prev.lastDate) Object.assign(prev, { value, lastDate: date });
     } else prev.value += value;
   };
   for (const r of batch.daily) if (r.dimension === "") add(r.source, r.metric_key, r.date, r.value);

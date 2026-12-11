@@ -16,6 +16,7 @@ import {
   type ReviewedScreenshotData,
   type ReviewItem,
   type ScreenshotPlatform,
+  type TableReviewItem,
 } from "@/lib/ingest/screenshot";
 import { readScreenshots, screenshotReadingConfigured, ScreenshotReadError } from "@/lib/ingest/screenshot-reader";
 import { resolveFiles } from "@/lib/ingest/staged-server";
@@ -38,6 +39,7 @@ export type ScreenshotReadState =
       period: Period | null;
       items: ReviewItem[];
       breakdowns: BreakdownReviewItem[];
+      tableRows: TableReviewItem[];
       competitors: CompetitorReviewItem[];
       campaignName: string | null;
       warnings: string[];
@@ -89,7 +91,10 @@ export async function readScreenshotUpload(slug: string, _prev: ScreenshotReadSt
       platform,
       period: review.period,
       campaignName: review.campaignName,
-      metrics: review.items.map((i) => ({ key: i.key, value: i.value })),
+      metrics: [
+        ...review.items.map((i) => ({ key: i.key, value: i.value })),
+        ...review.tableRows.map((t) => ({ key: t.key, value: t.value, dimension: t.dimension, bucket: t.bucket })),
+      ],
       breakdowns: review.breakdowns,
       competitors: review.competitors,
     });
@@ -97,7 +102,7 @@ export async function readScreenshotUpload(slug: string, _prev: ScreenshotReadSt
     review.warnings.push(...result.warnings.filter((w) => !review.warnings.includes(w)));
     if (result.ok) overlap = await overlapFor(auth.client.id, result.batch);
   }
-  if (!review.items.length && !review.breakdowns.length && !review.competitors.length) errors.push("No numbers could be read from these files.");
+  if (!review.items.length && !review.breakdowns.length && !review.tableRows.length && !review.competitors.length) errors.push("No numbers could be read from these files.");
 
   return { status: "ready", platform, ...review, errors, overlap, demo: isDemoMode() };
 }
@@ -112,7 +117,11 @@ function parseReviewed(raw: string): ReviewedScreenshotData | null {
       platform: v.platform,
       period: { start: v.period.start, end: v.period.end },
       campaignName: typeof v.campaignName === "string" ? v.campaignName.slice(0, 200) : null,
-      metrics: v.metrics.map((m) => ({ key: String(m.key), value: Number(m.value) })),
+      metrics: v.metrics.map((m) =>
+        m.dimension && m.bucket
+          ? { key: String(m.key), value: Number(m.value), dimension: String(m.dimension).slice(0, 40), bucket: String(m.bucket).slice(0, 200) }
+          : { key: String(m.key), value: Number(m.value) },
+      ),
       breakdowns: v.breakdowns
         .filter((b) => SCREENSHOT_BREAKDOWNS.includes(b.type))
         .map((b) => ({ type: b.type, bucket: String(b.bucket).slice(0, 120), percent: Number(b.percent) })),

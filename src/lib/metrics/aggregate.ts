@@ -112,6 +112,17 @@ export class MetricResolver {
         return { value: latest.value, estimated: false };
       }
 
+      case "first": {
+        const points = [
+          ...this.dailyInRange(key, range, filter).map((r) => ({ date: r.date, value: r.value })),
+          ...this.periodsFor(key, filter)
+            .filter((p) => p.period_start >= range.start && p.period_start <= range.end)
+            .map((p) => ({ date: p.period_start, value: p.value })),
+        ];
+        if (points.length === 0) return NULL_VALUE;
+        return { value: points.reduce((a, b) => (b.date < a.date ? b : a)).value, estimated: false };
+      }
+
       case "unique": {
         const periods = this.periodsFor(key, filter);
         const exact = periods.find((r) => r.period_start === range.start && r.period_end === range.end);

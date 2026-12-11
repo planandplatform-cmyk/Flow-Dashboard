@@ -440,8 +440,18 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                   ))}
                 </View>
               )}
-              {r.store.trafficTiles.length > 0 && (
+              {r.store.stockTiles.length > 0 && (
                 <View style={{ marginTop: r.store.salesTiles.length > 0 ? 8 : 0 }}>
+                  <Text style={[s.label, { marginBottom: 4 }]}>Inventory</Text>
+                  <View style={s.row}>
+                    {r.store.stockTiles.map((k) => (
+                      <Kpi key={k} s={s} t={t} metricKey={k} value={val(k)} comparison={mom(k)} />
+                    ))}
+                  </View>
+                </View>
+              )}
+              {r.store.trafficTiles.length > 0 && (
+                <View style={{ marginTop: r.store.salesTiles.length + r.store.stockTiles.length > 0 ? 8 : 0 }}>
                   <Text style={[s.label, { marginBottom: 4 }]}>Store visits</Text>
                   <View style={s.row}>
                     {r.store.trafficTiles.map((k) => (

@@ -148,6 +148,7 @@ export function reviewReport(extraction: ReportExtraction, platforms: Screenshot
         .map((m) => ({ ...m, image_index: m.page })),
       breakdowns: extraction.breakdowns.filter((b) => b.platform === p).map((b) => ({ ...b, image_index: b.page })),
       competitors: p === "linkedin" ? extraction.competitors.map((c) => ({ ...c, image_index: c.page })) : [],
+      table_rows: [],
       campaign_name: null,
       notes: [],
     };

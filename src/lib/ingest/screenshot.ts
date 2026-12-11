@@ -135,6 +135,25 @@ const COMPONENTS: Partial<Record<ScreenshotPlatform, { total: string; parts: str
 };
 const COMPONENT_KEYS = new Set(Object.values(COMPONENTS).flatMap((c) => c.parts));
 
+/**
+ * Breakdown cards with amounts or counts per row (Shopify's "Total sales by
+ * referrer", "Sessions by social referrer"...), and their names on screen.
+ */
+export const TABLE_DIMENSIONS = {
+  marketing_channel: "Marketing channel",
+  referrer: "Referrer",
+  social_referrer: "Social referrer",
+  channel: "Sales channel",
+  pos_location: "POS location",
+  landing_page: "Landing page",
+  device: "Device",
+  city: "City",
+  country: "Country",
+  product: "Product",
+} as const;
+export type TableDimension = keyof typeof TABLE_DIMENSIONS;
+const TABLE_PLATFORMS = new Set<string>(["shopify"]);
+
 export const SCREENSHOT_BREAKDOWNS: BreakdownType[] = [
   "age", "gender", "country", "city", "language", "discovery_surface", "follower_status",
   "follower_status_engagement", "format_engagement", "format_views", "job_function", "seniority", "industry", "company_size",
@@ -203,6 +222,21 @@ export function extractionSchema(platform: ScreenshotPlatform) {
         confidence: z.enum(["high", "medium", "low"]),
       }),
     ),
+    table_rows: z
+      .array(
+        z.object({
+          key: z.enum(keys),
+          dimension: z.enum(Object.keys(TABLE_DIMENSIONS) as [TableDimension, ...TableDimension[]]),
+          bucket: z.string().describe("Row label exactly as shown, e.g. 'Direct · None · Dallas', 'instagram', 'Meta Ads'"),
+          value: z.number().describe("This period's number for the row, fully written out. Ignore the comparison value shown under or beside it."),
+          value_text: z.string(),
+          image_index: z.number(),
+          confidence: z.enum(["high", "medium", "low"]),
+        }),
+      )
+      .describe(
+        "Shopify only: every row of breakdown cards that show amounts or counts (Performance by marketing channel and Total sales by referrer as shop_total_sales; Sessions by referrer and Sessions by social referrer as shop_sessions; Total sales by POS location as shop_total_sales with pos_location). Empty for other platforms.",
+      ),
     breakdowns: z.array(
       z.object({
         type: z.enum(SCREENSHOT_BREAKDOWNS as [BreakdownType, ...BreakdownType[]]),
@@ -265,6 +299,16 @@ export interface ReviewItem {
   imageIndex: number;
   confidence: "high" | "medium" | "low";
   note: string | null;
+}
+
+export interface TableReviewItem {
+  key: string;
+  dimension: TableDimension;
+  bucket: string;
+  value: number;
+  valueText: string;
+  imageIndex: number;
+  confidence: "high" | "medium" | "low";
 }
 
 export interface BreakdownReviewItem {
@@ -427,6 +471,7 @@ export function reviewExtraction(
   period: Period | null;
   items: ReviewItem[];
   breakdowns: BreakdownReviewItem[];
+  tableRows: TableReviewItem[];
   competitors: CompetitorReviewItem[];
   campaignName: string | null;
   warnings: string[];
@@ -500,6 +545,21 @@ export function reviewExtraction(
     period,
     items,
     breakdowns: extraction.breakdowns.map((b) => ({ type: b.type, bucket: b.bucket, percent: b.percent, imageIndex: b.image_index, confidence: b.confidence })),
+    tableRows: (TABLE_PLATFORMS.has(platform) ? extraction.table_rows ?? [] : [])
+      .filter((t) => (METRICS[t.key]?.dimensions ?? []).includes(t.dimension) && t.bucket.trim())
+      .map((t) => {
+        // Prefer the number printed on screen when the model's figure disagrees.
+        const shown = /\d\s*[km]\b/i.test(t.value_text) ? null : num(t.value_text);
+        return {
+          key: t.key,
+          dimension: t.dimension,
+          bucket: t.bucket.trim(),
+          value: shown ?? t.value,
+          valueText: t.value_text,
+          imageIndex: t.image_index,
+          confidence: t.confidence,
+        };
+      }),
     competitors: (platform === "linkedin" ? extraction.competitors : []).map((c) => ({
       company: c.company,
       own: c.is_your_page,

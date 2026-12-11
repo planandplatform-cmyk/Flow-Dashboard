@@ -59,6 +59,8 @@ export type Aggregation =
   | { type: "last" }
   | { type: "average" }
   | { type: "unique" }
+  /** The earliest reading in the range (a period row counts as a reading on its first day). */
+  | { type: "first" }
   | { type: "ratio"; numerator: string; denominator: string; /** Multiply the result, e.g. 1000 for cost per 1,000 impressions. */ scale?: number }
   | { type: "derived_sum"; of: string[] };
 

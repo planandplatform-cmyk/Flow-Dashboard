@@ -444,6 +444,16 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
                 </div>
               </div>
             )}
+            {store.stockTiles.length > 0 && (
+              <div className={store.salesTiles.length + store.trafficTiles.length > 0 ? "mt-6" : ""}>
+                <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-fg-secondary">Inventory</h3>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {store.stockTiles.map((k) => (
+                    <KpiTile key={k} metricKey={k} value={val(k)} comparison={mom(k)} />
+                  ))}
+                </div>
+              </div>
+            )}
             {store.funnel.length > 1 && (
               <div className="mt-6">
                 <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-fg-secondary">Shopping funnel</h3>

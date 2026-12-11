@@ -56,7 +56,7 @@ For LinkedIn Competitors analytics (tables ranking companies by Total followers,
 
 For TikTok, report Likes, Comments, and Shares as their own keys; never add them up yourself.
 
-For Shopify, report Discounts as a positive number. Skip rates such as conversion rate, returning customer rate and average order value; for the conversion funnel report the session counts. Report sessions by device type or location as breakdowns only when shown as percentages.
+For Shopify, report Discounts as a positive number. Skip rates such as conversion rate, returning customer rate and average order value; for the conversion funnel report the session counts. Report sessions by device type or location as breakdowns only when shown as percentages. Report every row of cards that list amounts or counts (Performance by marketing channel, Total sales by referrer, Sessions by referrer, Sessions by social referrer, Total sales by POS location) in table_rows with this period's value only, never the comparison value shown beneath it. Use the row label as shown.
 
 Report the date range shown in the files as exact dates if visible. If only a relative range such as "Last 28 days" is shown, set date_range to null and put that text in notes.`;
 

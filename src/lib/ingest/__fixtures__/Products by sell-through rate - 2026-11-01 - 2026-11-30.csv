@@ -1,0 +1,5 @@
+"Product title","Product variant title","Product variant SKU","Starting inventory units","Ending inventory units","Inventory units sold","Sell-through rate","Starting inventory units (previous_period)","Ending inventory units (previous_period)","Inventory units sold (previous_period)","Sell through rate (previous_period)"
+"Trail Jacket","S","TJ-RED-S",30,24,6,0.2,0,30,0,0
+"Trail Jacket","S","TJ-BLU-S",20,19,1,0.05,0,20,0,0
+"Camp Mug","Default Title","CM-01",100,90,10,0.1,0,100,0,0
+"Gift Bundle","S / M",,0,0,0,,0,0,0,

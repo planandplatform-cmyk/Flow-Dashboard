@@ -6,7 +6,7 @@ import { Button, Field, Notice, inputClass } from "@/components/form";
 import { formatValue } from "@/lib/metrics/format";
 import { METRICS } from "@/lib/metrics/config";
 import { stageFiles } from "@/lib/ingest/stage-client";
-import { COMPETITOR_LABELS, MAX_FILE_BYTES, MAX_SCREENSHOT_BYTES, MAX_SCREENSHOTS, type CompetitorMetric, type ScreenshotPlatform } from "@/lib/ingest/screenshot";
+import { COMPETITOR_LABELS, MAX_FILE_BYTES, MAX_SCREENSHOT_BYTES, MAX_SCREENSHOTS, TABLE_DIMENSIONS, type CompetitorMetric, type ScreenshotPlatform, type TableReviewItem } from "@/lib/ingest/screenshot";
 import type { StagedFile } from "@/lib/ingest/staging";
 import type { BreakdownType } from "@/lib/ingest/types";
 import { readScreenshotUpload, saveScreenshotUpload, type ScreenshotReadState } from "./screenshot-actions";
@@ -82,6 +82,7 @@ async function prepare(file: File): Promise<File> {
 }
 
 type Ready = Extract<ScreenshotReadState, { status: "ready" }>;
+type TRow = Omit<TableReviewItem, "value"> & { include: boolean; value: string };
 interface Row {
   include: boolean;
   key: string;
@@ -393,6 +394,7 @@ function Review({
 }) {
   const [rows, setRows] = useState<Row[]>(() => state.items.map((i) => ({ ...i, include: true, value: String(i.value) })));
   const [brows, setBrows] = useState<BRow[]>(() => state.breakdowns.map((b) => ({ ...b, include: true, percent: String(b.percent) })));
+  const [trows, setTrows] = useState<TRow[]>(() => state.tableRows.map((t) => ({ ...t, include: true, value: String(t.value) })));
   const [crows, setCrows] = useState<CRow[]>(() =>
     state.competitors.map((c) => ({ ...c, include: true, value: String(c.value), change: c.change === null ? "" : String(c.change) })),
   );
@@ -402,7 +404,8 @@ function Review({
   const [zoom, setZoom] = useState<number | null>(null);
 
   const included = rows.filter((r) => r.include);
-  const badNumber = included.some((r) => r.value.trim() === "" || !Number.isFinite(Number(r.value.replace(/,/g, ""))));
+  const tIncluded = trows.filter((t) => t.include);
+  const badNumber = [...included, ...tIncluded].some((r) => r.value.trim() === "" || !Number.isFinite(Number(r.value.replace(/[$,]/g, ""))));
   const datesOk = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start;
   const blocking = state.errors.filter((e) => !/dates|date range/i.test(e) || !datesOk);
   const existing = state.overlap ? Object.values(state.overlap).reduce((s, o) => s + o.existing, 0) : 0;
@@ -412,7 +415,10 @@ function Review({
       platform: state.platform,
       period: { start, end },
       campaignName: campaign || null,
-      metrics: included.map((r) => ({ key: r.key, value: Number(r.value.replace(/,/g, "")) })),
+      metrics: [
+        ...included.map((r) => ({ key: r.key, value: Number(r.value.replace(/,/g, "")) })),
+        ...tIncluded.map((t) => ({ key: t.key, value: Number(t.value.replace(/[$,]/g, "")), dimension: t.dimension, bucket: t.bucket })),
+      ],
       breakdowns: brows.filter((b) => b.include).map((b) => ({ type: b.type, bucket: b.bucket, percent: Number(b.percent) })),
       competitors: crows
         .filter((c) => c.include)
@@ -503,6 +509,65 @@ function Review({
                   <td className="px-3 py-3">
                     <button type="button" onClick={() => setZoom(r.imageIndex)} className="text-teal hover:text-teal-200">
                       #{r.imageIndex}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {trows.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-line">
+          <table className="w-full min-w-[560px] text-sm">
+            <caption className="bg-raised px-4 pt-3 text-left text-xs font-medium uppercase tracking-wider text-fg-secondary">
+              Breakdown rows read
+            </caption>
+            <thead className="bg-raised">
+              <tr>
+                {["", "Breakdown", "Label", "Value", "File"].map((h, i) => (
+                  <th key={i} scope="col" className="px-3 py-3 text-left text-xs font-medium uppercase tracking-wider text-fg-secondary">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="bg-surface">
+              {trows.map((t, i) => (
+                <tr key={i} className={`border-t border-line ${t.include ? "" : "opacity-50"}`}>
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Include ${t.bucket}`}
+                      checked={t.include}
+                      onChange={(e) => setTrows(trows.map((x, j) => (j === i ? { ...x, include: e.target.checked } : x)))}
+                      className="h-4 w-4 accent-[var(--color-teal)]"
+                    />
+                  </td>
+                  <td className="px-3 py-2 text-fg-secondary">
+                    {METRICS[t.key]?.label} by {TABLE_DIMENSIONS[t.dimension].toLowerCase()}
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      aria-label="Label"
+                      value={t.bucket}
+                      onChange={(e) => setTrows(trows.map((x, j) => (j === i ? { ...x, bucket: e.target.value } : x)))}
+                      className={inputClass}
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      aria-label={`${t.bucket} value`}
+                      inputMode="decimal"
+                      value={t.value}
+                      onChange={(e) => setTrows(trows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
+                      className={`${inputClass} w-28 text-right tabular-nums`}
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <button type="button" onClick={() => setZoom(t.imageIndex)} className="text-teal hover:text-teal-200">
+                      #{t.imageIndex}
                     </button>
                   </td>
                 </tr>
@@ -651,7 +716,7 @@ function Review({
 
       {saveError && <Notice tone="error">{saveError}</Notice>}
       <div className="flex flex-wrap gap-3">
-        <Button type="button" onClick={save} disabled={saving || state.demo || badNumber || !datesOk || blocking.length > 0 || (included.length === 0 && !brows.some((b) => b.include) && !crows.some((c) => c.include))}>
+        <Button type="button" onClick={save} disabled={saving || state.demo || badNumber || !datesOk || blocking.length > 0 || (included.length === 0 && tIncluded.length === 0 && !brows.some((b) => b.include) && !crows.some((c) => c.include))}>
           {saving ? "Saving..." : "Save checked values"}
         </Button>
         {badNumber && <span className="self-center text-sm text-negative">Every ticked value needs a number.</span>}

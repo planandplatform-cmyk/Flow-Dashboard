@@ -9,6 +9,10 @@
  *
  * Breakdowns: product, sales channel, landing page, device, location (city
  * and country), and in-store (POS) sales by location and staff member.
+ *
+ * Inventory reports (Products by sell-through rate) give starting and ending
+ * stock and units sold per product variant; the sell-through rate is worked
+ * out again from those.
  */
 import { addDays, norm, num, parseDate, parseMonth } from "../cells";
 import type { Parser, Period } from "../types";
@@ -19,6 +23,11 @@ const ROLES = {
   month: ["Month"],
   week: ["Week"],
   product: ["Product title", "Product", "Product name"],
+  variant: ["Product variant title", "Variant title"],
+  sku: ["Product variant SKU", "Variant SKU"],
+  invStart: ["Starting inventory units"],
+  invEnd: ["Ending inventory units"],
+  unitsSold: ["Inventory units sold"],
   channel: ["Sales channel", "Channel", "Order sales channel", "Sales channel name"],
   landingPage: ["Landing page path", "Landing page"],
   device: ["Session device type", "Device type"],
@@ -48,7 +57,7 @@ const IGNORE = [
   "Returning customer rate", "Conversion rate", "Online store conversion rate", "Net items sold", "Gross items sold*",
   "Product vendor", "Product type", "Variant title", "Variant SKU", "Product variant*", "Added to cart*", "Reached checkout*",
   "Completed checkout*", "Orders fulfilled", "Ordered item quantity", "Cost of goods sold", "Gross profit", "Gross margin",
-  "Hour", "Year", "Quarter", "Landing page type", "Rate of staff-assisted sales", "Quantity ordered per order",
+  "Sell-through rate", "Sell through rate", "Hour", "Year", "Quarter", "Landing page type", "Rate of staff-assisted sales", "Quantity ordered per order",
 ];
 
 /** Metric written for each value column. */
@@ -86,6 +95,7 @@ export const shopifyParser: Parser = {
         "Product title", "Returning customer rate", "First-time customers",
       );
       if (hasAny(h, "Total sales", "Orders", "Sessions", "Returning customers") && shopifyish) return 0.9;
+      if (hasAny(h, "Inventory units sold", "Starting inventory units", "Ending inventory units")) return 0.9;
     }
     return 0;
   },
@@ -93,7 +103,7 @@ export const shopifyParser: Parser = {
   parse(sheets, ctx, out) {
     for (const sheet of sheets) {
       const h = sheet.rows.findIndex((r) =>
-        r.some((c) => ["total sales", "orders", "sessions", "online store sessions", "returning customers", "customers"].includes(norm(c))),
+        r.some((c) => ["total sales", "orders", "sessions", "online store sessions", "returning customers", "customers", "inventory units sold", "ending inventory units"].includes(norm(c))),
       );
       if (h < 0) continue;
       const headers = sheet.rows[h];
@@ -145,11 +155,22 @@ export const shopifyParser: Parser = {
           out.warn(`Skipped a row with an unreadable date ("${row[0]}").`);
           continue;
         }
+        const inventory = (["invStart", "invEnd", "unitsSold"] as const).map((r) => num(cell(row, idx[r])));
+        const hasInventory = inventory.some((v) => v !== null);
+        // Variants never stocked or sold in the period say nothing.
+        if (hasInventory && inventory.every((v) => !v) && !VALUES.some(([r]) => num(cell(row, idx[r])))) continue;
         out.rowsRead++;
 
         // Which breakdowns this row belongs to; an empty list means store totals.
         const dims: [string, string][] = [];
-        if (idx.product >= 0) dims.push(["product", cell(row, idx.product) || "(none)"]);
+        if (idx.product >= 0) {
+          const product = cell(row, idx.product) || "(none)";
+          dims.push(["product", product]);
+          const variant = (cell(row, idx.variant) ?? "").trim();
+          const sku = (cell(row, idx.sku) ?? "").trim();
+          // Colors often share a size name, so the SKU tells variants apart.
+          if (hasInventory && (variant || sku)) dims.push(["variant", `${product} / ${variant || "Default"}${sku ? ` (${sku})` : ""}`]);
+        }
         else if (idx.channel >= 0) dims.push(["channel", cell(row, idx.channel) || "(none)"]);
         else if (idx.landingPage >= 0) dims.push(["landing_page", cell(row, idx.landingPage) || "(none)"]);
         else if (idx.device >= 0) {
@@ -173,6 +194,13 @@ export const shopifyParser: Parser = {
           if (v !== null && role === "discounts") v = Math.abs(v);
           if (dims.length) for (const [dim, bucket] of dims) add(when, key, dim, bucket, v);
           else add(when, key, "", "", v);
+        }
+        if (hasInventory) {
+          const keys = ["shop_inventory_start", "shop_inventory_end", "shop_units_sold"];
+          inventory.forEach((v, i) => {
+            for (const [dim, bucket] of dims) add(when, keys[i], dim, bucket, v);
+            add(when, keys[i], "", "", v);
+          });
         }
         if (!dims.length) {
           const firstTime = num(cell(row, idx.firstTime));

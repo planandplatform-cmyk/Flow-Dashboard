@@ -1,3 +1,4 @@
+import { MetricResolver } from "@/lib/metrics/aggregate";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -202,6 +203,21 @@ describe("Google Ads", () => {
 });
 
 describe("Shopify", () => {
+  it("reads inventory and works out sell-through per product and variant", () => {
+    const r = parse("Products by sell-through rate - 2026-11-01 - 2026-11-30.csv");
+    expect(r.errors).toEqual([]);
+    expect(r.unmappedColumns).toEqual([]);
+    expect(r.rowsRead).toBe(3);
+    const nov = { start: "2026-11-01", end: "2026-11-30" };
+    const res = new MetricResolver({ daily: r.batch.daily, period: r.batch.period }, { prorate: false });
+    expect(res.resolve("shop_inventory_start", nov).value).toBe(150);
+    expect(res.resolve("shop_inventory_end", nov).value).toBe(133);
+    expect(res.resolve("shop_units_sold", nov).value).toBe(17);
+    expect(res.resolve("shop_sell_through", nov, { dimension: "variant", value: "Trail Jacket / S (TJ-RED-S)" }).value).toBeCloseTo(0.2);
+    expect(res.resolve("shop_sell_through", nov, { dimension: "product", value: "Trail Jacket" }).value).toBeCloseTo(7 / 50);
+    expect(res.breakdown("shop_units_sold", "product", nov).map((b) => b.bucket)).toEqual(["Camp Mug", "Trail Jacket"]);
+  });
+
   it("accepts refund days with negative sales and skips comparison columns", () => {
     const name = "Total sales over time - 2026-11-01 - 2026-11-03.csv";
     const r = parse(name);

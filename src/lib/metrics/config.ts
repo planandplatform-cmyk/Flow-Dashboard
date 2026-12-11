@@ -11,6 +11,7 @@ import type { Aggregation, MetricDefinition } from "./types";
 const sum: Aggregation = { type: "sum" };
 const last: Aggregation = { type: "last" };
 const unique: Aggregation = { type: "unique" };
+const first: Aggregation = { type: "first" };
 const ratio = (numerator: string, denominator: string, scale?: number): Aggregation => ({
   type: "ratio",
   numerator,
@@ -869,7 +870,7 @@ const definitions: MetricDefinition[] = [
     format: "currency",
     aggregation: sum,
     upIsGood: true,
-    dimensions: ["channel", "product", "pos_location", "staff"],
+    dimensions: ["channel", "product", "pos_location", "staff", "referrer", "marketing_channel"],
   },
   {
     key: "shop_orders",
@@ -880,6 +881,57 @@ const definitions: MetricDefinition[] = [
     aggregation: sum,
     upIsGood: true,
     dimensions: ["channel", "product", "pos_location", "staff"],
+  },
+  {
+    key: "shop_units_sold",
+    source: "shopify",
+    label: "Units Sold",
+    definition: "Inventory units sold in the period.",
+    format: "number",
+    aggregation: sum,
+    upIsGood: true,
+    dimensions: ["product", "variant"],
+  },
+  {
+    key: "shop_inventory_start",
+    source: "shopify",
+    label: "Starting Inventory",
+    definition: "Units in stock at the start of the period.",
+    format: "number",
+    aggregation: first,
+    upIsGood: true,
+    dimensions: ["product", "variant"],
+  },
+  {
+    key: "shop_inventory_end",
+    source: "shopify",
+    label: "Ending Inventory",
+    definition: "Units in stock at the end of the period.",
+    format: "number",
+    aggregation: last,
+    upIsGood: true,
+    dimensions: ["product", "variant"],
+  },
+  {
+    key: "shop_units_available",
+    source: "shopify",
+    label: "Units Available",
+    definition: "Units sold plus units left at the end of the period.",
+    format: "number",
+    aggregation: { type: "derived_sum", of: ["shop_units_sold", "shop_inventory_end"] },
+    upIsGood: true,
+    internal: true,
+    dimensions: ["product", "variant"],
+  },
+  {
+    key: "shop_sell_through",
+    source: "shopify",
+    label: "Sell-Through Rate",
+    definition: "Share of available units that sold in the period (units sold divided by units sold plus units left).",
+    format: "percent",
+    aggregation: ratio("shop_units_sold", "shop_units_available"),
+    upIsGood: true,
+    dimensions: ["product", "variant"],
   },
   {
     key: "shop_aov",
@@ -899,7 +951,7 @@ const definitions: MetricDefinition[] = [
     format: "number",
     aggregation: sum,
     upIsGood: true,
-    dimensions: ["landing_page", "device", "city", "country"],
+    dimensions: ["landing_page", "device", "city", "country", "referrer", "social_referrer"],
   },
   {
     key: "shop_visitors",

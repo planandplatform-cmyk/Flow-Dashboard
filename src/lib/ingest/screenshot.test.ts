@@ -17,6 +17,7 @@ const extraction = (over: Partial<Extraction> = {}): Extraction => ({
     { type: "discovery_surface", bucket: "Reels", percent: 36.4, image_index: 2, confidence: "high" },
   ],
   competitors: [],
+  table_rows: [],
   campaign_name: null,
   notes: [],
   ...over,
@@ -116,6 +117,38 @@ describe("building the batch from reviewed values", () => {
     const r = buildScreenshotResult({ platform: "shopify", period: july, campaignName: null, metrics: review.items.map((i) => ({ key: i.key, value: i.value })), breakdowns: [] });
     expect(r.ok).toBe(true);
     expect(Object.fromEntries(r.batch.period.map((p) => [p.metric_key, p.value]))).toEqual({ shop_total_sales: 1072.2, shop_discounts: 1042, shop_orders: 9 });
+  });
+
+  it("reads Shopify breakdown cards as rows with amounts", () => {
+    const row = (key: string, dimension: string, bucket: string, value: number, value_text: string) => ({ key, dimension, bucket, value, value_text, image_index: 1, confidence: "high" as const });
+    const review = reviewExtraction(
+      extraction({
+        platform_seen: "shopify",
+        metrics: [],
+        breakdowns: [],
+        table_rows: [
+          row("shop_total_sales", "marketing_channel", "Direct", 358, "$358"),
+          row("shop_total_sales", "marketing_channel", "Meta Ads", 130, "$130"),
+          row("shop_sessions", "social_referrer", "instagram", 164, "164"),
+          row("shop_sessions", "referrer", "Direct · None · Dallas", 165, "165"),
+          // Not a breakdown Shopify sessions has; dropped.
+          row("shop_sessions", "marketing_channel", "Direct", 1, "1"),
+        ] as Extraction["table_rows"],
+      }),
+      "shopify",
+      july,
+    );
+    expect(review.tableRows).toHaveLength(4);
+    const r = buildScreenshotResult({
+      platform: "shopify",
+      period: july,
+      campaignName: null,
+      metrics: review.tableRows.map((t) => ({ key: t.key, value: t.value, dimension: t.dimension, bucket: t.bucket })),
+      breakdowns: [],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.batch.period).toContainEqual(expect.objectContaining({ metric_key: "shop_total_sales", dimension: "marketing_channel", dimension_value: "Meta Ads", value: 130 }));
+    expect(r.batch.period).toContainEqual(expect.objectContaining({ metric_key: "shop_sessions", dimension: "social_referrer", dimension_value: "instagram", value: 164 }));
   });
 
   it("reads TikTok and adds likes, comments and shares into interactions", () => {

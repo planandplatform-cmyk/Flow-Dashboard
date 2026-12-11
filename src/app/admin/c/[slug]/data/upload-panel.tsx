@@ -348,6 +348,7 @@ function Preview({
                     <span className="text-fg-muted">{SOURCE_LABELS[t.source]} · </span>
                     {METRICS[t.metric_key]?.label ?? t.metric_key}
                     {METRICS[t.metric_key]?.aggregation.type === "last" && <span className="text-fg-muted"> (latest)</span>}
+                    {METRICS[t.metric_key]?.aggregation.type === "first" && <span className="text-fg-muted"> (at start)</span>}
                   </td>
                   <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-teal">{formatMetric(t.metric_key, t.value)}</td>
                 </tr>
