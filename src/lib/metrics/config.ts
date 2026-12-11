@@ -11,10 +11,11 @@ import type { Aggregation, MetricDefinition } from "./types";
 const sum: Aggregation = { type: "sum" };
 const last: Aggregation = { type: "last" };
 const unique: Aggregation = { type: "unique" };
-const ratio = (numerator: string, denominator: string): Aggregation => ({
+const ratio = (numerator: string, denominator: string, scale?: number): Aggregation => ({
   type: "ratio",
   numerator,
   denominator,
+  ...(scale ? { scale } : {}),
 });
 
 const definitions: MetricDefinition[] = [
@@ -719,6 +720,69 @@ const definitions: MetricDefinition[] = [
     format: "currency",
     aggregation: ratio("ads_spend", "ads_purchases"),
     upIsGood: false,
+  },
+  {
+    key: "ads_adds_to_cart",
+    source: "meta_ads",
+    label: "Adds to Cart",
+    definition: "Times people added a product to their cart after seeing your ads, as reported by Meta.",
+    format: "number",
+    aggregation: sum,
+    upIsGood: true,
+  },
+  {
+    key: "ads_checkouts",
+    source: "meta_ads",
+    label: "Checkouts Started",
+    definition: "Times people started checkout after seeing your ads, as reported by Meta.",
+    format: "number",
+    aggregation: sum,
+    upIsGood: true,
+  },
+  {
+    key: "ads_outbound_clicks",
+    source: "meta_ads",
+    label: "Outbound Clicks",
+    definition: "Clicks that took people off Facebook or Instagram, such as to your website.",
+    format: "number",
+    aggregation: sum,
+    upIsGood: true,
+  },
+  {
+    key: "ads_outbound_ctr",
+    source: "meta_ads",
+    label: "Outbound CTR",
+    definition: "Share of impressions that led to a click off Facebook or Instagram.",
+    format: "percent",
+    aggregation: ratio("ads_outbound_clicks", "ads_impressions"),
+    upIsGood: true,
+  },
+  {
+    key: "ads_shop_clicks",
+    source: "meta_ads",
+    label: "Shop Clicks",
+    definition: "Clicks to your shop on Facebook or Instagram.",
+    format: "number",
+    aggregation: sum,
+    upIsGood: true,
+  },
+  {
+    key: "ads_cpm",
+    source: "meta_ads",
+    label: "CPM",
+    definition: "Cost for every 1,000 times your ads were shown.",
+    format: "currency",
+    aggregation: ratio("ads_spend", "ads_impressions", 1000),
+    upIsGood: false,
+  },
+  {
+    key: "ads_daily_budget",
+    source: "meta_ads",
+    label: "Daily Budget",
+    definition: "The daily budget set in Ads Manager at the end of the period.",
+    format: "currency",
+    aggregation: last,
+    upIsGood: true,
   },
   {
     key: "ads_ncac_target",

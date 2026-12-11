@@ -8,7 +8,7 @@ import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
 import { formatDelta, formatMetric, formatPctChange, formatValue } from "@/lib/metrics/format";
 import { GLOSSARY } from "@/lib/metrics/glossary";
 import { SOCIAL_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
-import { ADS_TABLE, AUCTION_KEYS, AUCTION_LABELS, TOP_POSITION, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, ECOM_LABELS, type Report } from "@/lib/report/load";
+import { AUCTION_KEYS, AUCTION_LABELS, TOP_POSITION, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, ECOM_LABELS, type Report } from "@/lib/report/load";
 import { PLATFORM_COLORS, type Bar, type CompetitorTable } from "@/lib/report/social";
 import { describeRange } from "@/lib/report/period";
 import type { TrendSeries } from "@/lib/report/trends";
@@ -685,7 +685,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
             <Heading s={s} n={next()} title="Meta Ad Performance" />
             <View style={[s.card, { borderLeftWidth: 3, borderLeftColor: t.accent }]}>
               <Text style={s.eyebrow}>Meta Ads (paid) · {formatRange(r.adsRange)}</Text>
-              <Text style={s.h3}>{narratives.meta_ads?.headline ?? `${formatMetric("ads_leads", val("ads_leads", r.adsRange))} Leads Generated`}</Text>
+              <Text style={s.h3}>{narratives.meta_ads?.headline ?? `${formatMetric(r.ads.result, val(r.ads.result, r.adsRange))} ${r.ads.result === "ads_leads" ? "Leads Generated" : "Purchases"}`}</Text>
               {narratives.meta_ads?.body && <Text style={[s.body, { marginTop: 3 }]}>{narratives.meta_ads.body}</Text>}
               {r.campaigns.length > 0 && (
                 <Text style={{ marginTop: 4, fontSize: 7.5, color: t.fgMuted }}>
@@ -695,13 +695,13 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
             </View>
             </View>
             <View style={[s.row, { marginTop: 8 }]} wrap={layout.keepTogether ? false : undefined}>
-              <Kpi s={s} t={t} metricKey="ads_leads" label="Leads Generated" value={val("ads_leads", r.adsRange)} comparison={r.adsCmp("ads_leads")} caption={formatRange(r.adsRange)} />
+              <Kpi s={s} t={t} metricKey={r.ads.result} label={r.ads.resultLabel} value={val(r.ads.result, r.adsRange)} comparison={r.adsCmp(r.ads.result)} caption={formatRange(r.adsRange)} />
               <Kpi s={s} t={t} metricKey="ads_reach" label="Total Reach" value={val("ads_reach", r.adsRange)} comparison={r.adsCmp("ads_reach")} caption="Different people reached" />
               <Kpi s={s} t={t} metricKey="ads_spend" value={val("ads_spend", r.adsRange)} comparison={r.adsCmp("ads_spend")} caption={`${daysBetween(r.adsRange)} days of activity`} />
             </View>
             <View style={[s.row, { marginTop: 8 }]} wrap={layout.keepTogether ? false : undefined}>
               <Kpi s={s} t={t} metricKey="ads_spend" label={`Spend in ${period.label}`} value={val("ads_spend")} comparison={mom("ads_spend")} caption={period.month ? "Calendar month" : "Selected dates"} />
-              <Kpi s={s} t={t} metricKey="ads_leads" label={`Leads in ${period.label}`} value={val("ads_leads")} comparison={mom("ads_leads")} caption={period.month ? "Calendar month" : "Selected dates"} />
+              <Kpi s={s} t={t} metricKey={r.ads.result} label={`${r.ads.result === "ads_leads" ? "Leads" : "Purchases"} in ${period.label}`} value={val(r.ads.result)} comparison={mom(r.ads.result)} caption={period.month ? "Calendar month" : "Selected dates"} />
             </View>
             {r.adsTrends.find((x) => x.key === "ads_spend") && (
               <View style={{ flexDirection: "row", marginTop: 8 }} wrap={layout.keepTogether ? false : undefined}>
@@ -720,7 +720,7 @@ function ReportPdf({ report, t, omit = new Set<string>() }: { report: Report; t:
                 t={t}
                 widths={[24, 18, 58]}
                 head={["Metric", "Value", "What it means"]}
-                rows={ADS_TABLE.map(({ key, meaning }) => [METRICS[key].label, formatMetric(key, val(key, r.adsRange!)), meaning])}
+                rows={r.ads.table.map(({ key, meaning }) => [METRICS[key].label, formatMetric(key, val(key, r.adsRange!)), meaning])}
                 highlight={1}
               />
             </View>

@@ -69,6 +69,25 @@ export const MOM_KEYS = [
   "shop_session_conversion",
 ];
 
+/** Meta ads table for ecom clients, whose ads are judged on purchases. */
+export const ADS_ECOM_TABLE: { key: string; meaning: string }[] = [
+  { key: "ads_purchases", meaning: "Purchases Meta credits to the ads" },
+  { key: "ads_cost_per_purchase", meaning: "Average ad cost for each purchase" },
+  { key: "ads_spend", meaning: "Total ad spend in the period" },
+  { key: "ads_daily_budget", meaning: "Daily budget set at the end of the period" },
+  { key: "ads_adds_to_cart", meaning: "Times people added a product to their cart after an ad" },
+  { key: "ads_checkouts", meaning: "Times people started checkout after an ad" },
+  { key: "ads_reach", meaning: "Number of different people who saw the ads at least once" },
+  { key: "ads_impressions", meaning: "Times the ads were shown" },
+  { key: "ads_frequency", meaning: "Average number of times each person saw the ads" },
+  { key: "ads_cpm", meaning: "Cost for every 1,000 times the ads were shown" },
+  { key: "ads_clicks", meaning: "Clicks on links in the ads" },
+  { key: "ads_ctr", meaning: "Share of impressions that led to a link click" },
+  { key: "ads_outbound_clicks", meaning: "Clicks that took people to the website" },
+  { key: "ads_outbound_ctr", meaning: "Share of impressions that led to the website" },
+  { key: "ads_shop_clicks", meaning: "Clicks to the shop on Facebook or Instagram" },
+];
+
 export const ADS_TABLE: { key: string; meaning: string }[] = [
   { key: "ads_leads", meaning: "People who completed the lead form after seeing the ad" },
   { key: "ads_spend", meaning: "Total ad spend across the campaign period" },
@@ -518,6 +537,11 @@ export async function loadReport(client: Client, search: Search, opts: { publish
   const searchCountries = searchTable("country", 5);
   const searchAppearance = searchTable("appearance", 8);
   const hasAds = adsRange !== null && val("ads_spend", adsRange) !== null;
+  // Ecom ads are judged on purchases; lead ads on leads.
+  const adsEcom = adsRange !== null && val("ads_purchases", adsRange) !== null && !val("ads_leads", adsRange);
+  const ads = adsEcom
+    ? { result: "ads_purchases", resultLabel: "Purchases", table: ADS_ECOM_TABLE.filter(({ key }) => val(key, adsRange) !== null) }
+    : { result: "ads_leads", resultLabel: "Leads Generated", table: ADS_TABLE };
   const hasGoogleAds = enabled.has("google_ads") && (val("gads_spend") !== null || val("gads_clicks") !== null);
   const googleCampaigns = hasGoogleAds
     ? resolver.breakdown("gads_spend", "campaign", range).map(({ bucket, value }) => {
@@ -593,7 +617,7 @@ export async function loadReport(client: Client, search: Search, opts: { publish
         )
       : [];
   // Meta Ads by calendar month: spend (first), leads and cost per lead over 12 months.
-  const adsTrends = enabled.has("meta_ads") ? buildTrends(trendResolver, ["ads_spend", "ads_leads", "ads_cpl"], months, today) : [];
+  const adsTrends = enabled.has("meta_ads") ? buildTrends(trendResolver, ["ads_spend", "ads_leads", "ads_cpl", "ads_purchases", "ads_cost_per_purchase"], months, today) : [];
   const trends = buildTrends(trendResolver, trendKeys, months, today, (k) => {
     const def = METRICS[k];
     return def.source === "combined" ? def.label : `${SOURCE_LABELS[def.source]} ${def.label}`;
@@ -669,6 +693,7 @@ export async function loadReport(client: Client, search: Search, opts: { publish
     compareRange,
     campaigns,
     adsRange,
+    ads,
     adsCompare,
     commentary,
     narratives,

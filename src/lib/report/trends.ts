@@ -60,6 +60,8 @@ export const TREND_KEYS = [
   "ads_leads",
   "ads_spend",
   "ads_cpl",
+  "ads_purchases",
+  "ads_cost_per_purchase",
   "gads_conversions",
   "gads_spend",
   "gads_cpa",

@@ -6,8 +6,10 @@
  * - Without it: one row per campaign for the reporting window. Stored as
  *   period totals, which also gives exact unique reach for that window.
  *
- * CTR, CPL, CPC and frequency columns are ignored on purpose: the portal
- * recomputes them from spend, clicks, impressions, reach and leads.
+ * Ecom columns (purchases, adds to cart, checkouts started, outbound and
+ * shop clicks, daily budget) are stored too. CTR, CPM, CPL, CPC, cost per
+ * result and frequency columns are ignored on purpose: the portal recomputes
+ * them from spend, clicks, impressions, reach, leads and purchases.
  */
 import { norm, num, parseDate } from "../cells";
 import type { Parser } from "../types";
@@ -28,6 +30,14 @@ const ROLES = {
   allClicks: ["Clicks (all)", "Clicks"],
   leads: ["Leads", "Leads (form)", "On-Facebook leads", "Meta leads"],
   results: ["Results"],
+  purchases: ["Purchases", "Website purchases", "Meta purchases"],
+  addsToCart: ["Adds to cart", "Website adds to cart"],
+  checkouts: ["Checkouts initiated", "Website checkouts initiated"],
+  outboundClicks: ["Outbound clicks"],
+  outboundCtr: ["Outbound CTR (click-through rate)", "Outbound CTR"],
+  shopClicks: ["shop_clicks", "Shop clicks"],
+  budget: ["Ad set budget", "Campaign budget", "Budget"],
+  budgetType: ["Ad set budget type", "Campaign budget type", "Budget type"],
   resultType: ["Result indicator", "Result type"],
   starts: ["Starts", "Campaign start", "Start date"],
   ends: ["Ends", "Campaign end", "End date", "Stop time"],
@@ -36,9 +46,10 @@ const ROLES = {
 };
 const IGNORE = [
   "Frequency", "CTR*", "CPC*", "CPM*", "Cost per*", "Cost Per*", "Attribution setting", "Bid strategy", "Budget*",
-  "Ad set budget*", "Campaign budget*", "Quality ranking", "Engagement rate ranking", "Conversion rate ranking", "Currency",
+  "Quality ranking", "Engagement rate ranking", "Conversion rate ranking", "Currency",
   "Account name", "Account ID", "Ad set ID", "Ad ID", "Unique*", "Landing page views", "Video*", "ThruPlays", "Post engagements",
   "Post reactions", "Post comments", "Post shares", "Post saves", "Page engagement", "Photo views", "Purchases*", "Website*",
+  "Results (initial)*", "Purchase ROAS*", "Purchases conversion value*",
 ];
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -62,6 +73,11 @@ export const metaAdsParser: Parser = {
     let usedAllClicks = false;
     let usedResults = false;
     let missingLeads = false;
+    let sawPurchases = false;
+    let estimatedOutbound = false;
+    // Daily exports: ecom counts per day, added up across campaigns.
+    const dailyExtras = new Map<string, number>();
+    const budgetTotal = { date: "", value: 0 };
     const levelWarned = { adset: false };
     const periodCampaigns = new Map<string, { start: string; end: string }>();
 
@@ -103,6 +119,28 @@ export const metaAdsParser: Parser = {
           usedResults = true;
         }
 
+        // Ecom counts. Results count as purchases when the result type is purchases.
+        let purchases = num(cell(row, idx.purchases));
+        if (purchases === null && /purchase/i.test(cell(row, idx.resultType) ?? "")) purchases = num(cell(row, idx.results)) ?? 0;
+        if (purchases !== null) sawPurchases = true;
+        let outbound = num(cell(row, idx.outboundClicks));
+        if (outbound === null) {
+          const rate = num(cell(row, idx.outboundCtr));
+          if (rate !== null && impressions > 0) {
+            outbound = Math.round((rate / 100) * impressions);
+            estimatedOutbound = true;
+          }
+        }
+        const extras: [string, number | null][] = [
+          ["ads_purchases", purchases],
+          ["ads_adds_to_cart", num(cell(row, idx.addsToCart))],
+          ["ads_checkouts", num(cell(row, idx.checkouts))],
+          ["ads_outbound_clicks", outbound],
+          ["ads_shop_clicks", num(cell(row, idx.shopClicks))],
+        ];
+        // Ecom ads track purchases, not leads: leave leads out instead of recording 0.
+        const skipLeads = leads === null && purchases !== null;
+
         const day = parseDate(cell(row, idx.day));
         const rStart = parseDate(cell(row, idx.reportStart));
         const rEnd = parseDate(cell(row, idx.reportEnd));
@@ -119,6 +157,11 @@ export const metaAdsParser: Parser = {
 
         if (day) {
           out.adDaily({ external_campaign_id: externalId, date: day, spend, impressions, reach, clicks: clicks ?? 0, leads: leads ?? 0 });
+          for (const [key, value] of extras) {
+            if (value === null) continue;
+            out.daily("meta_ads", key, day, value, "campaign", externalId);
+            dailyExtras.set(`${key}|${day}`, (dailyExtras.get(`${key}|${day}`) ?? 0) + value);
+          }
           continue;
         }
 
@@ -133,7 +176,15 @@ export const metaAdsParser: Parser = {
         out.period("meta_ads", "ads_impressions", period.start, period.end, impressions, ...dim);
         out.period("meta_ads", "ads_reach", period.start, period.end, reach, ...dim);
         out.period("meta_ads", "ads_clicks", period.start, period.end, clicks ?? 0, ...dim);
-        out.period("meta_ads", "ads_leads", period.start, period.end, leads ?? 0, ...dim);
+        if (!skipLeads) out.period("meta_ads", "ads_leads", period.start, period.end, leads ?? 0, ...dim);
+        for (const [key, value] of extras) if (value !== null) out.period("meta_ads", key, period.start, period.end, value, ...dim);
+
+        // Daily budgets add up across campaigns; lifetime budgets are not a daily figure.
+        const budget = num(cell(row, idx.budget));
+        if (budget !== null && budget > 0 && !/lifetime/i.test(cell(row, idx.budgetType) ?? "")) {
+          budgetTotal.date = period.end;
+          budgetTotal.value += budget;
+        }
       }
     }
 
@@ -156,8 +207,10 @@ export const metaAdsParser: Parser = {
       for (const [k, rows] of byWindow) {
         const [start, end] = k.split("|");
         const campaigns = new Set(rows.map((r) => r.dimension_value));
-        for (const key of ["ads_spend", "ads_impressions", "ads_clicks", "ads_leads"]) {
-          const total = rows.filter((r) => r.metric_key === key).reduce((s, r) => s + r.value, 0);
+        for (const key of ["ads_spend", "ads_impressions", "ads_clicks", "ads_leads", "ads_purchases", "ads_adds_to_cart", "ads_checkouts", "ads_outbound_clicks", "ads_shop_clicks"]) {
+          const these = rows.filter((r) => r.metric_key === key);
+          if (!these.length) continue;
+          const total = these.reduce((s, r) => s + r.value, 0);
           out.period("meta_ads", key, start, end, Math.round(total * 100) / 100);
         }
         if (campaigns.size === 1) {
@@ -171,6 +224,14 @@ export const metaAdsParser: Parser = {
     } else {
       out.warn("Daily exports give daily reach only. For exact reach over the whole period, also upload an export without the Day breakdown.");
     }
+
+    for (const [k, value] of dailyExtras) {
+      const [key, day] = k.split("|");
+      out.daily("meta_ads", key, day, value);
+    }
+    if (budgetTotal.date) out.daily("meta_ads", "ads_daily_budget", budgetTotal.date, budgetTotal.value);
+    if (estimatedOutbound) out.warn("Outbound clicks were worked out from Outbound CTR and impressions (the file has no Outbound clicks column).");
+    if (sawPurchases) missingLeads = false;
 
     if (usedAllClicks) out.warn("Used Clicks (all) because the file has no Link clicks column.");
     if (usedResults) out.warn("Leads were taken from the Results column (result type: leads).");

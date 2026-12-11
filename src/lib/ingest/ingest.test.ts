@@ -127,6 +127,25 @@ describe("Meta Ads", () => {
     expect(r.unmappedColumns).toEqual([]);
   });
 
+  it("reads every column of an ecom campaign export", () => {
+    const r = parse("meta-ads-ecom-campaigns.csv");
+    expect(r.ok).toBe(true);
+    expect(r.unmappedColumns).toEqual([]);
+    const p = (key: string) => r.batch.period.find((x) => x.metric_key === key && x.dimension === "")?.value;
+    expect(p("ads_spend")).toBe(550);
+    expect(p("ads_purchases")).toBe(8);
+    expect(p("ads_adds_to_cart")).toBe(31);
+    expect(p("ads_checkouts")).toBe(15);
+    expect(p("ads_clicks")).toBe(290);
+    expect(p("ads_shop_clicks")).toBe(12);
+    // Outbound clicks from Outbound CTR: 1.5% of 10,000 + 2% of 4,000.
+    expect(p("ads_outbound_clicks")).toBe(230);
+    // No leads on purchase campaigns, rather than a 0.
+    expect(p("ads_leads")).toBeUndefined();
+    expect(r.batch.daily).toContainEqual(expect.objectContaining({ metric_key: "ads_daily_budget", date: "2026-11-30", value: 65 }));
+    expect(r.warnings.join(" ")).not.toMatch(/No Leads column/);
+  });
+
   it("reads a daily export, adding up rows and taking leads from Results", () => {
     const r = parse("meta-ads-daily.csv");
     expect(r.ok).toBe(true);

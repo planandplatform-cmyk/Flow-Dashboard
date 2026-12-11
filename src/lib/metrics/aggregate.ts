@@ -128,7 +128,7 @@ export class MetricResolver {
         const num = this.resolve(agg.numerator, range, filter, depth + 1);
         const den = this.resolve(agg.denominator, range, filter, depth + 1);
         if (num.value === null || den.value === null || den.value === 0) return NULL_VALUE;
-        return { value: num.value / den.value, estimated: num.estimated || den.estimated };
+        return { value: (num.value / den.value) * (agg.scale ?? 1), estimated: num.estimated || den.estimated };
       }
 
       case "derived_sum": {

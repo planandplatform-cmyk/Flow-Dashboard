@@ -20,7 +20,7 @@ import { METRICS, SOCIAL_OVERVIEW_KEYS } from "@/lib/metrics/config";
 import { formatMetric } from "@/lib/metrics/format";
 import { GLOSSARY } from "@/lib/metrics/glossary";
 import { SOCIAL_SOURCES, SOURCE_LABELS, type DataSource } from "@/lib/metrics/types";
-import { ADS_TABLE, AUCTION_KEYS, CHANNEL_IDS, TOP_POSITION, AUCTION_LABELS, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, loadReport, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, ECOM_LABELS } from "@/lib/report/load";
+import { AUCTION_KEYS, CHANNEL_IDS, TOP_POSITION, AUCTION_LABELS, DEMOGRAPHICS, GOOGLE_ADS_TABLE, FORMAT_LABELS, loadReport, snapshotsOf, VIDEO_KEYS, videoLabel, WEBSITE_COLUMNS, STORE_COLUMNS, FUNNEL_LABELS, ECOM_LABELS } from "@/lib/report/load";
 import { describeRange, periodQuery } from "@/lib/report/period";
 
 export const metadata: Metadata = { title: "Performance Report" };
@@ -91,6 +91,7 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
     searchCountries,
     searchAppearance,
     hasAds,
+    ads,
     hasGoogleAds,
     googleCampaigns,
     googleSearchTerms,
@@ -703,7 +704,7 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
                 Meta Ads · {formatRange(adsRange)}
               </p>
               <h3 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">
-                {narratives.meta_ads?.headline ?? `${formatMetric("ads_leads", val("ads_leads", adsRange))} Leads Generated`}
+                {narratives.meta_ads?.headline ?? `${formatMetric(ads.result, val(ads.result, adsRange))} ${ads.result === "ads_leads" ? "Leads Generated" : "Purchases"}`}
               </h3>
               {narratives.meta_ads?.body && <p className="mt-3 max-w-3xl text-sm leading-relaxed text-fg-secondary sm:text-base">{narratives.meta_ads.body}</p>}
               {campaigns.length > 0 && (
@@ -714,10 +715,10 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
             </div>
             <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
               <KpiTile
-                metricKey="ads_leads"
-                label="Leads Generated"
-                value={val("ads_leads", adsRange)}
-                comparison={adsCmp("ads_leads")}
+                metricKey={ads.result}
+                label={ads.resultLabel}
+                value={val(ads.result, adsRange)}
+                comparison={adsCmp(ads.result)}
                 caption={formatRange(adsRange)}
               />
               <KpiTile
@@ -744,7 +745,7 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
                 comparison={mom("ads_spend")}
                 caption={period.month ? "Calendar month" : "Selected dates"}
               />
-              <KpiTile metricKey="ads_leads" label={`Leads in ${period.label}`} value={val("ads_leads")} comparison={mom("ads_leads")} caption={period.month ? "Calendar month" : "Selected dates"} />
+              <KpiTile metricKey={ads.result} label={`${ads.result === "ads_leads" ? "Leads" : "Purchases"} in ${period.label}`} value={val(ads.result)} comparison={mom(ads.result)} caption={period.month ? "Calendar month" : "Selected dates"} />
             </div>
             {adsTrends.length > 0 && (
               <div className="mt-6">
@@ -755,7 +756,7 @@ async function ClientReport(props: PageProps<"/c/[slug]">) {
               <DataTable
                 caption="Meta ad metrics explained"
                 columns={[{ label: "Metric" }, { label: "Value", align: "right" }, { label: "What it means" }]}
-                rows={ADS_TABLE.map(({ key, meaning }) => [
+                rows={ads.table.map(({ key, meaning }) => [
                   <MetricLabel key={key} metricKey={key} />,
                   <span key={`${key}-v`} className="font-semibold text-teal">{formatMetric(key, val(key, adsRange))}</span>,
                   meaning,
