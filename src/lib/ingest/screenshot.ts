@@ -13,7 +13,7 @@ import { BatchBuilder } from "./batch";
 import { num, parseDate } from "./cells";
 import type { BreakdownType, ParseResult, Period } from "./types";
 
-export const SCREENSHOT_PLATFORMS = ["ga4", "meta_facebook", "meta_instagram", "meta_ads", "google_ads", "linkedin", "tiktok"] as const;
+export const SCREENSHOT_PLATFORMS = ["ga4", "meta_facebook", "meta_instagram", "meta_ads", "google_ads", "linkedin", "tiktok", "shopify"] as const;
 export type ScreenshotPlatform = (typeof SCREENSHOT_PLATFORMS)[number];
 
 /** Files per batch. Claude reads up to 20 images at full detail, and PDFs up to about 100 pages. */
@@ -106,6 +106,23 @@ const LABELS: Record<ScreenshotPlatform, Record<string, string[]>> = {
     tt_followers: ["Total followers", "Followers"],
     tt_net_new_followers: ["Net followers", "Follower growth (net)", "New followers (only if no net figure is shown)"],
   },
+  shopify: {
+    shop_total_sales: ["Total sales"],
+    shop_gross_sales: ["Gross sales"],
+    shop_discounts: ["Discounts (report as a positive number: -$1,042 is 1042)"],
+    shop_net_sales: ["Net sales"],
+    shop_shipping: ["Shipping charges", "Shipping"],
+    shop_taxes: ["Taxes"],
+    shop_orders: ["Orders", "Total orders"],
+    shop_sessions: ["Sessions", "Online store sessions"],
+    shop_visitors: ["Online store visitors", "Visitors"],
+    shop_cart_sessions: ["Sessions with cart additions", "Added to cart (the session count, not the percent)"],
+    shop_checkout_sessions: ["Sessions that reached checkout", "Reached checkout (the session count, not the percent)"],
+    shop_completed_checkouts: ["Sessions that completed checkout", "Completed checkout (the session count, not the percent)"],
+    shop_new_customers: ["First-time customers", "New customers"],
+    shop_customers: ["Customers", "Total customers"],
+    shop_returning_customers: ["Returning customers (the count, not the rate)"],
+  },
 };
 
 /**
@@ -167,7 +184,7 @@ export function extractionSchema(platform: ScreenshotPlatform) {
   const keys = metricKeysFor(platform) as [string, ...string[]];
   return z.object({
     is_analytics_screenshot: z.boolean().describe("False if no screenshot or PDF page is an analytics report for this platform."),
-    platform_seen: z.enum(["google_analytics", "facebook", "instagram", "meta_ads", "google_ads", "linkedin", "tiktok", "other", "unclear"]),
+    platform_seen: z.enum(["google_analytics", "facebook", "instagram", "meta_ads", "google_ads", "linkedin", "tiktok", "shopify", "other", "unclear"]),
     date_range: z
       .object({
         start: z.string().describe("YYYY-MM-DD"),
@@ -421,7 +438,7 @@ export function reviewExtraction(
   if (!extraction.is_analytics_screenshot) {
     errors.push("These do not look like analytics reports for the chosen platform.");
   }
-  const expected = { ga4: "google_analytics", meta_facebook: "facebook", meta_instagram: "instagram", meta_ads: "meta_ads", google_ads: "google_ads", linkedin: "linkedin", tiktok: "tiktok" }[platform];
+  const expected = { ga4: "google_analytics", meta_facebook: "facebook", meta_instagram: "instagram", meta_ads: "meta_ads", google_ads: "google_ads", linkedin: "linkedin", tiktok: "tiktok", shopify: "shopify" }[platform];
   if (extraction.platform_seen !== expected && extraction.platform_seen !== "unclear") {
     warnings.push(`These look like ${extraction.platform_seen.replace("_", " ")}, not the platform you chose. Check before saving.`);
   }
@@ -446,12 +463,15 @@ export function reviewExtraction(
     );
   }
 
-  const items: ReviewItem[] = extraction.metrics.map((m) => {
+  // Shopify prints discounts as negative amounts; they are stored as positive.
+  const metrics = extraction.metrics.map((m) => (m.key === "shop_discounts" ? { ...m, value: Math.abs(m.value) } : m));
+  const items: ReviewItem[] = metrics.map((m) => {
     // Durations ("4h 58m") are converted to minutes by the model; the K/M and
     // on-screen checks below are for counts only.
     const isDuration = METRICS[m.key]?.format === "duration";
     const abbreviated = !isDuration && /\d\s*[km]\b/i.test(m.value_text);
-    const shown = abbreviated || isDuration ? null : num(m.value_text);
+    const read = abbreviated || isDuration ? null : num(m.value_text);
+    const shown = read !== null && m.key === "shop_discounts" ? Math.abs(read) : read;
     let value = m.value;
     let note: string | null = null;
     if (abbreviated) note = `Shown rounded as ${m.value_text}. Use the exact number from the platform if you have it.`;

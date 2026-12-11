@@ -97,6 +97,27 @@ describe("building the batch from reviewed values", () => {
     expect(r.warnings.join(" ")).toMatch(/missing: Reposts/);
   });
 
+  it("reads Shopify screenshots with discounts stored as positive", () => {
+    const review = reviewExtraction(
+      extraction({
+        platform_seen: "shopify",
+        metrics: [
+          { key: "shop_total_sales", value: 1072.2, value_text: "$1,072.20", label_seen: "Total sales", image_index: 1, confidence: "high" },
+          { key: "shop_discounts", value: -1042, value_text: "-$1,042.00", label_seen: "Discounts", image_index: 1, confidence: "high" },
+          { key: "shop_orders", value: 9, value_text: "9", label_seen: "Orders", image_index: 1, confidence: "high" },
+        ],
+        breakdowns: [],
+        competitors: [],
+      }),
+      "shopify",
+      july,
+    );
+    expect(review.items.find((i) => i.key === "shop_discounts")?.value).toBe(1042);
+    const r = buildScreenshotResult({ platform: "shopify", period: july, campaignName: null, metrics: review.items.map((i) => ({ key: i.key, value: i.value })), breakdowns: [] });
+    expect(r.ok).toBe(true);
+    expect(Object.fromEntries(r.batch.period.map((p) => [p.metric_key, p.value]))).toEqual({ shop_total_sales: 1072.2, shop_discounts: 1042, shop_orders: 9 });
+  });
+
   it("reads TikTok and adds likes, comments and shares into interactions", () => {
     const r = buildScreenshotResult({
       platform: "tiktok",

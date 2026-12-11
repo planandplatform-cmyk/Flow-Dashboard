@@ -19,6 +19,7 @@ const PLATFORMS: { value: ScreenshotPlatform; label: string }[] = [
   { value: "google_ads", label: "Google Ads" },
   { value: "linkedin", label: "LinkedIn" },
   { value: "tiktok", label: "TikTok" },
+  { value: "shopify", label: "Shopify" },
 ];
 
 const BREAKDOWN_LABELS: Record<BreakdownType, string> = {
